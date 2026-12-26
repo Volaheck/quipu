@@ -14,7 +14,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use super::intake::{Fate, Intake};
+use super::intake::{Fate, Intake, refuses};
 use super::{read_map, translate};
 use crate::cli::Args;
 use crate::json::{self, Value};
@@ -485,6 +485,12 @@ fn walk(
                 }) += 1;
                 continue;
             };
+            // By the repository, while it is known: a rule becomes a record
+            // about the user, which names none.
+            if refuses(&intake.config, &project) {
+                seen.of(&memory.project).fenced += 1;
+                continue;
+            }
             let name = memory.project.clone();
             match version(memory, project, machine) {
                 Ok(version) => held.push((name, version)),
@@ -803,12 +809,14 @@ mod tests {
                 (4, "alpha", "debug", inside),
                 (5, "beta", "debug", String::new()),
                 (6, "gamma", "debug", String::new()),
+                (7, GLOBAL, "rule", String::new()),
             ],
             usize::MAX,
         );
         let map = HashMap::from([
             ("alpha".to_string(), "local/alpha".to_string()),
             ("gamma".to_string(), "github.com/corp/api".to_string()),
+            (GLOBAL.to_string(), "github.com/corp/api".to_string()),
         ]);
         let said = run(&dir, port, &map, false).unwrap().join("\n");
         let all = records(&dir);

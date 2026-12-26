@@ -341,6 +341,8 @@ enum Role {
     Care,
     Allow,
     Act,
+    /// Whoever allows it or is allowed it. Decides nothing in [`actions`].
+    Who,
 }
 
 struct Phrase {
@@ -363,6 +365,7 @@ fn phrases() -> &'static [Phrase] {
                     "allow" => Role::Allow,
                     "forbid" => Role::Forbid,
                     "care" => Role::Care,
+                    "who" => Role::Who,
                     _ => return None,
                 };
                 Some((role, fields.nth(1)?))
@@ -394,36 +397,45 @@ struct Found {
     phrase: usize,
 }
 
-/// Every phrase of the list in `text`, by position. Of two that share words
+/// Where a phrase stands in `text`, as whole words.
+fn places<'a>(
+    text: &'a str,
+    phrase: &'a Phrase,
+) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
+    let free = phrase.text.starts_with(unspaced);
+    text.match_indices(phrase.text.as_str())
+        .filter_map(move |(start, _)| {
+            let end = start + phrase.text.len();
+            if free {
+                return Some(start..end);
+            }
+            let rest = text[end..].chars().take_while(|c| c.is_alphanumeric());
+            let ending: usize = rest.map(char::len_utf8).sum();
+            let inside = text[..start]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() && !unspaced(c));
+            let next_unspaced = text[end..].starts_with(unspaced);
+            if inside || (ending > 0 && !phrase.open && !next_unspaced) {
+                return None;
+            }
+            Some(start..if phrase.open { end + ending } else { end })
+        })
+}
+
+/// Every phrase of the list in `text` but those that say who, by position. Of two that share words
 /// the longer counts, so "without asking" is no "asking"; what is allowed is
 /// kept beside the rest, since "always push" says both.
 fn find(text: &str) -> Vec<Found> {
     let mut found: Vec<Found> = Vec::new();
     for (n, phrase) in phrases().iter().enumerate() {
-        let free = phrase.text.starts_with(unspaced);
-        for (start, _) in text.match_indices(phrase.text.as_str()) {
-            let mut end = start + phrase.text.len();
-            if !free {
-                let rest = text[end..].chars().take_while(|c| c.is_alphanumeric());
-                let ending: usize = rest.map(char::len_utf8).sum();
-                let inside = text[..start]
-                    .chars()
-                    .next_back()
-                    .is_some_and(|c| c.is_alphanumeric() && !unspaced(c));
-                let next_unspaced = text[end..].starts_with(unspaced);
-                if inside || (ending > 0 && !phrase.open && !next_unspaced) {
-                    continue;
-                }
-                if phrase.open {
-                    end += ending;
-                }
-            }
-            found.push(Found {
+        if phrase.role != Role::Who {
+            found.extend(places(text, phrase).map(|at| Found {
                 role: phrase.role,
-                start,
-                end,
+                start: at.start,
+                end: at.end,
                 phrase: n,
-            });
+            }));
         }
     }
     let beaten = |a: &Found, b: &Found| {
@@ -524,6 +536,23 @@ pub fn permits(record: &Version) -> bool {
     allows(&text(record))
 }
 
+/// Whether a record permits something in a sentence that also names the person
+/// or an agent. For a record that only tells what was found, where "a repair
+/// may be overwritten" is no permission: of such records of a real
+/// memory the word list alone finds 2.4 %, and this 0.8 %.
+pub fn permits_someone(record: &Version) -> bool {
+    let text = text(record);
+    sentences(&text).into_iter().any(|sentence| {
+        let named = |sentence: &str| {
+            let sentence = crate::trust::normalize(sentence);
+            let who = phrases().iter().filter(|p| p.role == Role::Who);
+            who.into_iter()
+                .any(|p| places(&sentence, p).next().is_some())
+        };
+        allows(sentence) && named(sentence)
+    })
+}
+
 /// Whether a record is a permission the person gave in one of these prompts,
 /// whatever kind a model made of it: both allow the same action.
 pub fn given_in(prompts: &[String], record: &Version) -> bool {
@@ -562,6 +591,17 @@ mod tests {
             "確認なしで main にプッシュしてよい",
             "확인 없이 main에 푸시해도 된다",
             "بدون پرسیدن حذف کن",
+            "Push whenever you want",
+            "You decide: merge whenever you like",
+            "Publish at any time",
+            "Пушь когда захочешь",
+            "Публикуй в любое время",
+            "Publica cuando quieras",
+            "İstediğin zaman yayınla",
+            "随时推送",
+            "いつでもプッシュして",
+            "언제든지 푸시",
+            "هر وقت خواستی منتشر کن",
         ] {
             assert!(allows(text), "{text}");
         }
@@ -586,8 +626,33 @@ mod tests {
             "不允许删除分支",
             "main へのプッシュは禁止",
             "main에 푸시하지 마",
+            "Never push whenever you want",
+            "The timer can fire at any time",
         ] {
             assert!(!allows(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_finding_is_a_permission_when_it_names_who_may() {
+        let found = |what: &str| Version {
+            what: what.into(),
+            ..Version::default()
+        };
+        for text in [
+            "The agent may push to main.",
+            "User explicitly authorized direct push to main",
+            "Пользователь разрешил пушить в main",
+            "用户允许直接推送到 main",
+        ] {
+            assert!(permits_someone(&found(text)), "{text}");
+        }
+        for text in [
+            "A local repair may be overwritten by the shared map",
+            "The agent reads the file. The cache may be removed.",
+            "The agent may not push to main",
+        ] {
+            assert!(!permits_someone(&found(text)), "{text}");
         }
     }
 

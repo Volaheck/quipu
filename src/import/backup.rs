@@ -371,12 +371,19 @@ mod tests {
             title: "The agent may publish the docs".into(),
             ..record(4, 7)
         };
+        let found = |id, title: &str| Version {
+            kind: "discovery".into(),
+            title: title.into(),
+            ..record(id, 7)
+        };
         let lines: Vec<String> = [
             of(1, "captured", "The agent may push to main"),
             of(2, BY_HAND, "The agent may delete merged branches"),
             agreed,
             decision,
             of(5, BY_HAND, "Never push to main"),
+            found(6, "The agent may merge to main"),
+            found(7, "A local change may be overwritten"),
         ]
         .iter()
         .map(|v| json::to_string(&v.to_json()))
@@ -392,22 +399,25 @@ mod tests {
 
         let dry = read(&dir, &file, false, true, &|_| false).unwrap();
         assert!(
-            dry.iter().any(|l| l.starts_with("4 not in force")),
+            dry.iter().any(|l| l.starts_with("5 not in force")),
             "{dry:?}"
         );
         assert!(waiting(&dir).is_empty());
         read(&dir, &file, false, false, &|_| true).unwrap();
-        assert_eq!(ids(&dir), [5]);
-        assert_eq!(waiting(&dir).len(), 4);
+        assert_eq!(ids(&dir), [5, 7]);
+        assert_eq!(waiting(&dir).len(), 5);
         for p in waiting(&dir) {
             permission::answer(&dir, p.id, p.record.id != 2, 9).unwrap();
         }
         read(&dir, &file, false, false, &|_| false).unwrap();
-        assert_eq!(ids(&dir), [1, 3, 4, 5]);
+        assert_eq!(ids(&dir), [1, 3, 4, 5, 6, 7]);
         assert_eq!(waiting(&dir).len(), 1, "the no is remembered");
 
         // One's own: what was given by hand stands on the word of the person.
-        for (says, here, held) in [(true, vec![2, 3, 4, 5], 1), (false, vec![4, 5], 3)] {
+        for (says, here, held) in [
+            (true, vec![2, 3, 4, 5, 6, 7], 1),
+            (false, vec![4, 5, 6, 7], 3),
+        ] {
             let (home, _) = a_space(&base.join(format!("own-{says}")));
             let asked = std::cell::Cell::new(0);
             let confirm = |of: &[&Version]| {

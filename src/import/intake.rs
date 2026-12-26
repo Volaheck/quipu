@@ -79,6 +79,12 @@ fn by_the_person(v: &Version) -> bool {
     v.agreed || v.origin == BY_HAND
 }
 
+/// Whether the space takes nothing from this project's repository.
+pub fn refuses(config: &space::Config, project: &str) -> bool {
+    let denied = &config.deny_remotes;
+    denied.iter().any(|p| project::matches(p, project))
+}
+
 impl Intake {
     /// `dry`: everything is counted and nothing is written.
     pub fn open(dir: &Path, limit: usize, dry: bool) -> Result<Intake, String> {
@@ -143,8 +149,9 @@ impl Intake {
     }
 
     /// Whether a record waits for the person's yes: a permission in a record
-    /// about the user or in one they wrote, and in any decision from another
-    /// memory, which does not say whose words it holds.
+    /// about the user or in one they wrote, in any decision from another
+    /// memory, which does not say whose words it holds, and in any other
+    /// record from there that says who may.
     fn hold_permission(&mut self, version: &mut Version) -> Result<bool, String> {
         let agreed = std::mem::take(&mut version.agreed);
         let by_person = agreed || version.origin == BY_HAND;
@@ -155,7 +162,7 @@ impl Intake {
         if !by_person
             && version.project != USER_SCOPE
             && !USER_KINDS.contains(&version.kind.as_str())
-            && (self.own || version.kind != "decision")
+            && (self.own || (version.kind != "decision" && !permission::permits_someone(version)))
         {
             return Ok(false);
         }
@@ -176,12 +183,7 @@ impl Intake {
             fates.push(if self.has(version.id) {
                 self.taken.here_already += 1;
                 Fate::HereAlready
-            } else if self
-                .config
-                .deny_remotes
-                .iter()
-                .any(|p| project::matches(p, &version.project))
-            {
+            } else if refuses(&self.config, &version.project) {
                 self.taken.refused += 1;
                 Fate::Refused
             } else if version.hlc > latest {

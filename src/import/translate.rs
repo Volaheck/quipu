@@ -13,7 +13,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::intake::{Intake, Waiting};
+use super::intake::{Intake, Waiting, refuses};
 use crate::cli::Args;
 use crate::json::{self, Value};
 use crate::language::{self, Language, Parts};
@@ -51,6 +51,15 @@ pub fn load(dir: &Path) -> io::Result<Waiting> {
         .collect()
 }
 
+/// The records that wait and may still enter: the space may have come to
+/// refuse the repository of others since.
+fn open_to_translate(dir: &Path) -> io::Result<Waiting> {
+    let config = space::read_config(dir)?;
+    let mut waiting = load(dir)?;
+    waiting.retain(|_, v| !refuses(&config, &v.project));
+    Ok(waiting)
+}
+
 pub fn store(dir: &Path, waiting: &Waiting) -> io::Result<()> {
     if waiting.is_empty() {
         return match fs::remove_file(file(dir)) {
@@ -67,7 +76,7 @@ pub fn store(dir: &Path, waiting: &Waiting) -> io::Result<()> {
 
 /// What `quipu status` says of them; nothing when none wait.
 pub fn status_line(dir: &Path, space: &str) -> Option<String> {
-    match load(dir) {
+    match open_to_translate(dir) {
         Ok(waiting) if waiting.is_empty() => None,
         Ok(waiting) => Some(format!(
             "import: {} record(s) are not in this space's language and wait for a translation: {}",
@@ -156,7 +165,7 @@ pub fn batches(waiting: &Waiting) -> usize {
 
 fn batch(dir: &Path, n: usize) -> Result<String, String> {
     let config = space::read_config(dir).map_err(|e| e.to_string())?;
-    let waiting = load(dir).map_err(|e| e.to_string())?;
+    let waiting = open_to_translate(dir).map_err(|e| e.to_string())?;
     let mut records = Vec::new();
     for v in waiting.values().take(first_batch(waiting.values(), n)) {
         let mut record = vec![("id".to_string(), Value::Str(id_hex(v.id)))];
@@ -474,6 +483,40 @@ mod tests {
         assert_eq!(new.keywords, ["порт", "port"]);
         assert_eq!((new.hlc, new.kind.as_str()), (1_700_000_000_001, "bugfix"));
         assert!(apply(&dir, &answer(1, "Port taken", GOOD)).unwrap()[0].contains("does not wait"));
+    }
+
+    #[test]
+    fn a_waiting_record_of_a_repository_refused_since_is_not_handed_out() {
+        let dir = space::init_in(&newfile::scratch("refused-since"), "personal").unwrap();
+        let mut intake = Intake::open(&dir, MAX_TEXT, false).unwrap();
+        let of = |id: u128, project: &str, title: &str| Version {
+            project: project.into(),
+            ..record(
+                id,
+                "discovery",
+                title,
+                "Файл читается целиком при каждом запуске.",
+            )
+        };
+        intake
+            .take(vec![
+                of(1, "github.com/corp/api", "Секретный порядок запуска"),
+                of(2, "github.com/acme/app", "Порядок запуска"),
+            ])
+            .unwrap();
+        drop(intake);
+        assert!(batch(&dir, 10).unwrap().contains("Секретный"));
+        let config = dir.join("config");
+        let text = fs::read_to_string(&config).unwrap();
+        fs::write(&config, text + "deny_remotes = github.com/corp/*\n").unwrap();
+        let given = batch(&dir, 10).unwrap();
+        assert!(!given.contains("Секретный"), "{given}");
+        assert!(given.contains("Порядок запуска") && given.contains("\"waiting\": 1"));
+        assert!(
+            status_line(&dir, "personal")
+                .unwrap()
+                .contains("1 record(s)")
+        );
     }
 
     #[test]

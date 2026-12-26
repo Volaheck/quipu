@@ -86,8 +86,8 @@ impl Session<'_> {
     }
 
     /// The failed tries of the events being drained, before this round.
-    fn tries(&self) -> u32 {
-        Failures::of(self.opts.space_dir, &self.id).tries
+    fn failed_checks(&self) -> u32 {
+        Failures::of(self.opts.space_dir, &self.id).checks
     }
 
     /// Sends one chunk to the model and writes what comes back.
@@ -108,6 +108,7 @@ impl Session<'_> {
             return Err(Fail {
                 why,
                 cause: Cause::Model(Got::NotAsked),
+                check: false,
             });
         }
         let mut index = Index::open(self.opts.space_dir)?;
@@ -252,6 +253,7 @@ impl Session<'_> {
                 return Err(Fail {
                     why,
                     cause: Cause::Model(got),
+                    check: false,
                 });
             }
         };
@@ -318,10 +320,11 @@ impl Session<'_> {
                 }
                 let said = match self.said_by_user(&draft, prompts, &mut kept) {
                     Ok(said) => said,
-                    // On the last try that counts the rest is kept without
+                    // The third time that counts the rest is kept without
                     // the rule. Waiting for a model does not count.
                     Err(no)
-                        if Cause::Model(no.got).counts() && self.tries() + 1 >= MAX_ATTEMPTS =>
+                        if Cause::Model(no.got).counts()
+                            && self.failed_checks() + 1 >= MAX_ATTEMPTS =>
                     {
                         call.note =
                             "a record about the user is lost: its check got no answer".into();
@@ -347,6 +350,7 @@ impl Session<'_> {
                         return Err(Fail {
                             why,
                             cause: Cause::Model(got),
+                            check: true,
                         });
                     }
                 };
@@ -489,10 +493,10 @@ impl Session<'_> {
                 Failures::settle(space_dir, &session);
             } else {
                 let begun = Failures {
-                    tries: 0,
                     last_at: began,
                     halvings,
                     sent: sent.to_string(),
+                    ..Failures::default()
                 };
                 begun.save(space_dir, &session);
             }

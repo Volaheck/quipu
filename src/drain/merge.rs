@@ -220,13 +220,12 @@ impl Session<'_> {
             draft.updates.clear();
             draft.supersedes.clear();
         }
-        // A rule by hand that changed is replaced, whichever field names it.
-        let rule_by_hand = |r: &&Version| r.origin == BY_HAND && r.project == USER_SCOPE;
+        // A rule by hand that is named as revised stays beside the draft: the
+        // check was shown only the new words, not what they would take away.
         let outdated: Vec<u128> = draft
             .supersedes
             .iter()
             .filter_map(shown)
-            .chain(draft.updates.iter().filter_map(shown).filter(rule_by_hand))
             .map(|r| r.id)
             .take(MAX_SUPERSEDES)
             .collect();
@@ -1032,11 +1031,12 @@ mod tests {
         assert!(run(true, "preference", by_hand).supersedes.is_empty());
         assert_eq!(run(false, "preference", by_hand).supersedes, ids(&[7]));
         // One from an earlier session is revised, not joined by a second. One
-        // by hand is replaced, also when it is named as revised.
+        // by hand stays when it is only named as revised.
         let both = r#""updates":"abcd1237, abcd1238""#;
         let changed = run(false, "preference", both);
-        assert_eq!((changed.id, changed.supersedes), (seeds[8].id, ids(&[7])));
-        assert_eq!(lost.get(), None, "the other one was replaced");
+        assert_eq!((changed.id, changed.supersedes), (seeds[8].id, vec![]));
+        let beside = run(false, "preference", r#""updates":"abcd1237""#);
+        assert!(beside.id != seeds[7].id && beside.supersedes.is_empty());
         assert!(run(true, "preference", both).supersedes.is_empty());
         // A record of the project stays there.
         let record = run(false, "preference", r#""updates":"abcd1230""#);

@@ -411,6 +411,42 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_is_given_up_for_failed_checks_only_not_for_other_failures() {
+        let space = temp_space();
+        turn(&space, "s1", 1);
+        let drafted = r#"{"records":[{"kind":"decision","title":"Hook does not fsync","what":"It renames."},{"kind":"preference","title":"User wants Rust for scripting","what":"The user said they always want Rust."}]}"#;
+        let useless = || vec![Ok("no JSON"), Ok("no JSON")];
+        for minutes in [0, 61] {
+            let chain = chain(&space, useless());
+            drain(&opts_after(&space, minutes), &chain).unwrap();
+        }
+        let failed = || {
+            let past = Failures::of(&space, "s1");
+            (past.tries, past.checks)
+        };
+        assert_eq!(failed(), (2, 0));
+        let said = r#"{"said": true, "lasting": true, "allows": false}"#;
+        let silent = worth::Judge::scripted(0.65, |_| None);
+        for checks in 1..=3 {
+            // What was answered is kept from the first round on.
+            let mut script = vec![Ok(drafted), Ok(said)];
+            script.drain(..if checks > 1 { 2 } else { 0 });
+            let late = Options {
+                user_check: Some(&silent),
+                ..opts_after(&space, 61 * (2 + checks))
+            };
+            let report = drain(&late, &chain(&space, script)).unwrap();
+            assert_eq!(report.parked, 0);
+            if checks < 3 {
+                assert_eq!(failed(), (2, checks as u32));
+                assert!(titles(&space).is_empty(), "the rule still waits");
+            }
+        }
+        assert_eq!(titles(&space), ["Hook does not fsync"]);
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
     fn a_rule_whose_check_got_no_answer_waits_and_is_not_lost() {
         let drafted = r#"{"records":[{"kind":"decision","title":"Hook does not fsync","what":"It renames."},{"kind":"preference","title":"User wants Rust for scripting","what":"The user said they always want Rust."}],"summary":{"goal":"Pick a language"}}"#;
         let said = r#"{"said": true, "lasting": true, "allows": false}"#;
@@ -504,7 +540,7 @@ mod tests {
         let report = drain(&opts(&space, false), &chain(&space, script)).unwrap();
         assert!(report.no_model.is_none());
         assert_eq!((report.calls, report.failed), (2, 1));
-        assert_eq!(Failures::of(&space, "s1").tries, 1);
+        assert_eq!(Failures::of(&space, "s1").checks, 1);
         let kept = |session| {
             let mut all = Index::open(&space).unwrap().by_session(session).unwrap();
             all.retain(|r| r.kind != EXCHANGE);

@@ -26,6 +26,10 @@ pub(super) struct Failures {
     /// Unix seconds of the last failure, counted or not. For a session that
     /// was begun and has not failed since, when its work began.
     pub(super) last_at: u64,
+    /// How often the check of a record about the user got no answer, since
+    /// the last finished part. Counted apart: the rule is given up for its
+    /// own failures.
+    pub(super) checks: u32,
     /// How often the size of a part has been halved for this session.
     pub(super) halvings: u32,
     /// The name of the last request of the user's that a finished part was
@@ -45,6 +49,7 @@ impl Failures {
         Failures {
             tries: next() as u32,
             last_at: next(),
+            checks: next() as u32,
             halvings: next() as u32,
             sent: words.next().unwrap_or("").to_string(),
         }
@@ -53,8 +58,8 @@ impl Failures {
     pub(super) fn save(&self, space_dir: &Path, session: &str) {
         if fs::create_dir_all(space_dir.join(ATTEMPTS_DIR)).is_ok() {
             let line = format!(
-                "{} {} {} {}",
-                self.tries, self.last_at, self.halvings, self.sent
+                "{} {} {} {} {}",
+                self.tries, self.last_at, self.checks, self.halvings, self.sent
             );
             let _ = fs::write(Failures::file(space_dir, session), line);
         }
@@ -71,6 +76,8 @@ impl Failures {
 pub(super) struct Fail {
     pub(super) why: String,
     pub(super) cause: Cause,
+    /// Whether it was the check of a record about the user that failed.
+    pub(super) check: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -109,6 +116,7 @@ impl From<io::Error> for Fail {
         Fail {
             why: format!("store: {e}"),
             cause: Cause::Store,
+            check: false,
         }
     }
 }
@@ -117,8 +125,12 @@ impl From<io::Error> for Fail {
 /// round, or parks them when this was the last try that counts.
 pub(super) fn set_back(opts: &Options, report: &mut Report, id: &str, claim: &Path, fail: &Fail) {
     let mut past = Failures::of(opts.space_dir, id);
-    past.tries += u32::from(fail.cause.counts());
-    past.halvings += u32::from(past.tries == 2 && fail.cause.shrinks());
+    if fail.check {
+        past.checks += u32::from(fail.cause.counts());
+    } else {
+        past.tries += u32::from(fail.cause.counts());
+        past.halvings += u32::from(past.tries == 2 && fail.cause.shrinks());
+    }
     if fail.cause.asked() {
         past.last_at = opts.now;
     }

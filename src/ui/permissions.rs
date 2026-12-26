@@ -9,30 +9,31 @@ use crate::permission::{self, Permission};
 impl Server {
     /// `GET /api/permissions`.
     pub(super) fn permissions(&self) -> Answer {
-        let index = self.index()?;
-        let listed = permission::list(&self.dir, &index)?;
-        let one = |p: &Permission| -> io::Result<Value> {
-            let replaces = permission::replaces(&index, &p.record)?;
+        Ok(self.index()?.ask(|index| {
+            let listed = permission::list(&self.dir, index)?;
+            let one = |p: &Permission| -> io::Result<Value> {
+                let replaces = permission::replaces(index, &p.record)?;
+                Ok(obj(vec![
+                    ("id", Value::Str(record::id_hex(p.id))),
+                    ("state", s(p.state.name())),
+                    ("title", s(&p.record.title)),
+                    ("what", s(&p.record.what)),
+                    ("project", s(&p.record.project)),
+                    ("origin", s(&p.record.origin)),
+                    ("session", s(&p.record.session)),
+                    ("at", Value::Str(time::iso_utc(p.at))),
+                    (
+                        "replaces",
+                        Value::Arr(replaces.into_iter().map(Value::Str).collect()),
+                    ),
+                ]))
+            };
+            let items = listed.permissions.iter().map(one);
             Ok(obj(vec![
-                ("id", Value::Str(record::id_hex(p.id))),
-                ("state", s(p.state.name())),
-                ("title", s(&p.record.title)),
-                ("what", s(&p.record.what)),
-                ("project", s(&p.record.project)),
-                ("origin", s(&p.record.origin)),
-                ("session", s(&p.record.session)),
-                ("at", Value::Str(time::iso_utc(p.at))),
-                (
-                    "replaces",
-                    Value::Arr(replaces.into_iter().map(Value::Str).collect()),
-                ),
+                ("permissions", Value::Arr(items.collect::<io::Result<_>>()?)),
+                ("damaged", n(listed.damaged)),
             ]))
-        };
-        let items = listed.permissions.iter().map(one);
-        Ok(obj(vec![
-            ("permissions", Value::Arr(items.collect::<io::Result<_>>()?)),
-            ("damaged", n(listed.damaged)),
-        ]))
+        })?)
     }
 
     /// `POST /api/permissions/answer`: `id` (the full id) and `yes`.

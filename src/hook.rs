@@ -808,7 +808,9 @@ pub(crate) fn refused_since<'a>(
             &raw,
             deny,
             paths,
-            &Limits::HOOK,
+            // Nobody waits for it, and what is given up here is asked again
+            // in every round.
+            &Limits::RECHECK,
         ) {
             Ok(Verdict::Unchecked) => return Err(()),
             Ok(_) => {}
@@ -2444,6 +2446,20 @@ mod tests {
         };
         assert!(!denied("cd mine/src && make"));
         assert!(denied("cd fix/src && make"));
+    }
+
+    #[test]
+    fn a_waiting_event_is_looked_at_for_longer_than_a_hook_may_take() {
+        let event = capture::Event {
+            session: "s1".into(),
+            cwd: crate::newfile::scratch("waits-long").display().to_string(),
+            tool: "Edit".into(),
+            input: (0..MAX_PATHS + 1).map(|i| format!("./f{i} ")).collect(),
+            ..capture::Event::default()
+        };
+        let mut config = space::Config::default();
+        config.deny_remotes.push("github.com/corp/*".into());
+        assert_eq!(refused_since([&event], &config), Ok(None));
     }
 
     #[test]

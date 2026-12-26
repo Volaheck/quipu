@@ -27,6 +27,9 @@ use super::{Options, Report};
 pub(crate) const MAX_BATCH_CHARS: usize = 24_000;
 const MAX_TOUCHES: usize = 50;
 const MAX_RECORDED_LINES: usize = 40;
+/// Requests an earlier part was shown, for the summary, and how much of each.
+const MAX_ASKED_BEFORE: usize = 20;
+const ASKED_BEFORE_CHARS: usize = 400;
 /// Records of earlier sessions shown beside a batch.
 const MAX_RELATED: usize = 8;
 /// Records about the user shown beside a batch.
@@ -96,6 +99,7 @@ impl Session<'_> {
         &mut self,
         project: &str,
         prompts: &[String],
+        asked_before: &[String],
         tasks: &[String],
         part: &Part,
         touches: &[String],
@@ -218,6 +222,7 @@ impl Session<'_> {
             project,
             when: &when,
             prompts,
+            asked_before,
             tasks,
             reports: &part.reports,
             recorded: &recorded,
@@ -681,14 +686,23 @@ impl Session<'_> {
                     .copied()
                     .collect();
                 let words: Vec<String> = asked.iter().map(|p| p.input.clone()).collect();
+                let with_summary = main && later.is_empty() && (summary_due || words_only);
+                // The summary tells what the whole turn was for.
+                let mut before: Vec<String> = prompts
+                    .iter()
+                    .filter(|p| with_summary && stem(p) <= sent)
+                    .map(|p| p.input.chars().take(ASKED_BEFORE_CHARS).collect())
+                    .collect();
+                keep_latest(&mut before, MAX_ASKED_BEFORE);
                 self.chunk(
                     project,
                     &words,
+                    &before,
                     if main { &tasks } else { &[] },
                     &part,
                     if main { &touches } else { &[] },
                     &final_message,
-                    main && later.is_empty() && (summary_due || words_only),
+                    with_summary,
                 )?;
                 if let Some(last) = asked.last() {
                     sent = stem(last);
@@ -987,6 +1001,40 @@ mod tests {
             ["Part one", "Part two", "Session summary: Two parts"]
         );
         fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
+    fn the_summary_is_written_with_the_request_an_earlier_part_was_shown() {
+        const BEFORE: &str = "## Requests already gone through";
+        let big = "x".repeat(MAX_BATCH_CHARS / 2 + 100);
+        // In parts of one round, and in two rounds of a turn that went on.
+        for rounds in [1, 2] {
+            let space = temp_space();
+            let heard = std::rc::Rc::default();
+            let ear = Listening(std::rc::Rc::clone(&heard));
+            let chain = Chain::new(vec![Box::new(ear)], &space);
+            spool(&space, 1, "s1", "prompt", "", "", "make the hook fast", "");
+            spool(&space, 2, "s1", "event", "Edit", "/nowhere/a.rs", &big, "");
+            if rounds == 2 {
+                let cut = Options {
+                    now: NOW + 100_000,
+                    ..opts(&space, false)
+                };
+                drain(&cut, &chain).unwrap();
+                assert_eq!(heard.borrow().len(), 1, "a turn that goes on");
+            }
+            spool(&space, 3, "s1", "event", "Edit", "/nowhere/b.rs", &big, "");
+            spool(&space, 4, "s1", "turn_end", "", "", "", "Done.");
+            drain(&opts_after(&space, 60 * 48), &chain).unwrap();
+            let heard = heard.borrow();
+            assert_eq!(heard.len(), 2);
+            assert!(heard[0].contains("## User requests\n- make the hook fast"));
+            assert!(!heard[0].contains(BEFORE));
+            assert!(!heard[1].contains("## User requests"));
+            let (_, before) = heard[1].split_once(BEFORE).unwrap();
+            assert!(before.contains("\n- make the hook fast\n"), "{before}");
+            fs::remove_dir_all(&space).unwrap();
+        }
     }
 
     #[test]

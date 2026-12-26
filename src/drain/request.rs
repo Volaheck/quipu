@@ -148,8 +148,13 @@ mod tests {
         assert!(heard.len() > 2, "{}", heard.len());
         assert!(heard[0].contains("finding 0."), "with the work around it");
         // A request goes once too: with the work after it, else at the end.
+        // The summary is shown the earlier ones apart.
         let told = |text: &str| {
-            let calls = heard.iter().enumerate().filter(|(_, c)| c.contains(text));
+            let calls = heard.iter().enumerate().filter(|(_, c)| {
+                let (first, rest) = c.split_once("## Requests already").unwrap_or((c, ""));
+                let rest = rest.split_once("\n## ").map_or("", |(_, rest)| rest);
+                first.contains(text) || rest.contains(text)
+            });
             calls.map(|(n, _)| n).collect::<Vec<_>>()
         };
         assert_eq!(told("- make the hook fast"), [0]);

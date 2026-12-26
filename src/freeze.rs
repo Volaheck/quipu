@@ -32,6 +32,9 @@ pub struct Stats {
     pub unparsed: usize,
 }
 
+/// How the line of a command the person ran begins.
+const COMMANDS: &[&str] = &["<command-name>", "<command-message>"];
+
 /// How such lines begin: commands and notices.
 const NOTICES: &[&str] = &[
     "<command-name>",
@@ -56,6 +59,13 @@ const NOT_RUN: &[&str] = &[
 pub(crate) fn is_prompt(text: &str) -> bool {
     let words = without_notes(text.trim());
     !words.is_empty() && !NOTICES.iter().any(|n| words.starts_with(n))
+}
+
+/// Whether a turn may begin at a user's line: a prompt, or a command, which
+/// the hook reports and a transcript has only as a notice.
+pub(crate) fn begins_turn(text: &str) -> bool {
+    let words = without_notes(text.trim());
+    is_prompt(text) || COMMANDS.iter().any(|c| words.starts_with(c))
 }
 
 pub(crate) struct Session {
@@ -115,6 +125,9 @@ impl Session {
         }
         if !is_prompt(text) {
             self.stats.injected += 1;
+            if begins_turn(text) {
+                self.end_turn();
+            }
             return;
         }
         self.end_turn();

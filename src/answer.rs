@@ -129,11 +129,11 @@ pub(crate) fn whole(path: &Path, said: &str, at: u64) -> Option<String> {
             // The turn began at what the person, or the harness for them, asked.
             "user" if !flag("isMeta") && !flag("isCompactSummary") => {
                 let asked = match content {
-                    Some(Value::Str(text)) => freeze::is_prompt(text),
+                    Some(Value::Str(text)) => freeze::begins_turn(text),
                     _ => blocks
                         .iter()
                         .filter_map(|b| b.str_at("text"))
-                        .any(freeze::is_prompt),
+                        .any(freeze::begins_turn),
                 };
                 if asked {
                     break;
@@ -222,6 +222,22 @@ mod tests {
         assert!(quiet("Edit", windows.ok().as_ref()));
         let other = json::parse(r#"{"file_path":"/Users/me/acme/memory/a.md"}"#);
         assert!(!quiet("Edit", other.ok().as_ref()));
+    }
+
+    #[test]
+    fn a_turn_begun_by_a_command_is_a_turn_of_its_own() {
+        let user = |text: &str| format!(r#"{{"type":"user","message":{{"content":"{text}"}}}}"#);
+        let command =
+            "<command-message>explain</command-message>\\n<command-name>/explain</command-name>";
+        let lines = [
+            user("which port?"),
+            said("The port is 5433."),
+            user(command),
+            said("The module parses dates."),
+        ];
+        let last = "The module parses dates.";
+        assert_eq!(read("command", &lines, last).as_deref(), Some(last));
+        assert_eq!(stops(&lines), ["The port is 5433.", last]);
     }
 
     #[test]

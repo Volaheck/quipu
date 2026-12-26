@@ -13,6 +13,9 @@ use super::store::bad;
 use super::*;
 use crate::chain;
 
+/// The option of a chain line for a model that speaks the responses format.
+const RESPONSES: &str = "api=responses";
+
 const KINDS: [&str; 5] = ["ollama", chain::local::KIND, "opencode", "claude", "codex"];
 
 fn model_name(text: &str) -> bool {
@@ -74,6 +77,19 @@ fn ollama_models() -> Option<Vec<String>> {
 fn opencode_models() -> Option<Vec<(String, bool)>> {
     let list = opencode_callable(&listed("https://opencode.ai/inference/go/v1/models")?);
     (!list.is_empty()).then_some(list)
+}
+
+/// Whether a model speaks the responses format: by the provider's list, else,
+/// for one that is not in it or when it could not be read, by the line the
+/// config had for it.
+fn speaks_responses(model: &str, listed: &[(String, bool)], old: &[String]) -> bool {
+    if let Some((_, responses)) = listed.iter().find(|(name, _)| name == model) {
+        return *responses;
+    }
+    old.iter().any(|line| {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        words.starts_with(&["opencode", model]) && words.contains(&RESPONSES)
+    })
 }
 
 /// Of a list of OpenCode Go, the models the chain can speak to: those with
@@ -175,7 +191,7 @@ impl Server {
                 let custom = words.iter().skip(2).any(|w| {
                     w.contains('=')
                         && !crate::pace::is_limit(w)
-                        && *w != "api=responses"
+                        && *w != RESPONSES
                         && !(kind == chain::local::KIND && w.starts_with("timeout="))
                 });
                 obj(vec![
@@ -353,12 +369,13 @@ impl Server {
             }
             // Which format the model speaks is the provider's to say.
             if kind == "opencode"
-                && opencode
-                    .get_or_insert_with(|| opencode_models().unwrap_or_default())
-                    .iter()
-                    .any(|(name, responses)| name == model && *responses)
+                && speaks_responses(
+                    model,
+                    opencode.get_or_insert_with(|| opencode_models().unwrap_or_default()),
+                    &old,
+                )
             {
-                line.push_str(" api=responses");
+                line.push_str(&format!(" {RESPONSES}"));
             }
             lines.push(line);
         }
@@ -427,6 +444,20 @@ mod tests {
 
     fn lines(server: &Server) -> Vec<String> {
         space::read_config(&server.dir).unwrap().backends
+    }
+
+    #[test]
+    fn the_format_of_a_model_stays_when_the_provider_does_not_tell() {
+        let old = ["opencode gpt-x hourly=5 api=responses", "opencode qwen"].map(String::from);
+        for (model, listed, want) in [
+            ("gpt-x", vec![], true),
+            ("qwen", vec![], false),
+            ("gpt-x", vec![("qwen".to_string(), false)], true),
+            ("gpt-x", vec![("gpt-x".to_string(), false)], false),
+            ("qwen", vec![("qwen".to_string(), true)], true),
+        ] {
+            assert_eq!(speaks_responses(model, &listed, &old), want, "{model}");
+        }
     }
 
     #[test]

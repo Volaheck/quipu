@@ -153,6 +153,27 @@ pub fn span(from: &str, to: &str) -> String {
     }
 }
 
+/// Seconds from now to a time; 0 when it has passed or is unreadable.
+pub fn until(iso: &str) -> u64 {
+    millis(iso).map_or(0, |ms| ((ms - js_sys::Date::now()) / 1000.0).max(0.0) as u64)
+}
+
+/// How long is left until a time: `1 d 9 h`, `3 h 05 min`, `12 min`.
+pub fn left(iso: &str) -> String {
+    let secs = until(iso);
+    if secs >= 86_400 {
+        return tf(
+            "{d} d {h} h",
+            &[
+                ("d", (secs / 86_400).to_string()),
+                ("h", (secs % 86_400 / 3_600).to_string()),
+            ],
+        );
+    }
+    let now = js_sys::Date::new_0().to_iso_string();
+    span(&now.as_string().unwrap_or_default(), iso)
+}
+
 /// The last part of `host/owner/repo`; `no project` for an empty key;
 /// `about you` for the user scope.
 pub fn project(key: &str) -> String {

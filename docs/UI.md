@@ -465,6 +465,8 @@ With something wrong — the same shape, and `problems` filled. Each problem is 
 }
 ```
 
+A model that waits after a failure also has `failed_at`. When a usage limit is why, it has `limit`: `window` (`5-hour`, `daily`, `weekly`, `monthly` or empty), `seconds` (how long that limit lasts, 0 when not known), `resets_at` (absent when the provider did not say) and `link` (where it can be lifted sooner, or empty).
+
 `state` of a model is `ready`, `waiting` (a passing failure or a rate limit; `until` says when it is tried again) or `switched_off` (its provider said the model is gone; tried again after a day). A space with `"models": []` is "capturing, not compressing". The two actions are buttons that will exist; draw them, disabled for now.
 
 ### C.6 Sample: sessions

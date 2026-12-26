@@ -27,6 +27,8 @@ pub struct Ops {
     pub version: RwSignal<u32>,
     /// The model whose line is open for a change, by name.
     pub editing: RwSignal<Option<String>>,
+    /// The models whose provider's answer is shown, by name.
+    pub raw_open: RwSignal<Vec<String>>,
     /// The names to pick from, asked once when the screen appears.
     available: LocalResource<Result<api::Available, api::Failure>>,
     /// The page's status, asked for again after a change. Taken from the
@@ -45,6 +47,7 @@ impl Ops {
             note: RwSignal::new(None),
             version: RwSignal::new(0),
             editing: RwSignal::new(None),
+            raw_open: RwSignal::new(Vec::new()),
             available: LocalResource::new(|| async {
                 api::get::<api::Available>("/api/models/available").await
             }),

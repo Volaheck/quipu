@@ -23,6 +23,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::json::{self, Value};
+use crate::limit::{self, Limit};
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(180);
 /// An agent's own sign-in check is local and quick; a hung one tells nothing.
@@ -38,6 +39,9 @@ const EMPTY_BLOCK: u64 = 600;
 /// the verdict is read from an error message and can be wrong.
 const RETIRED_BLOCK: u64 = 86_400;
 const STATE_FILE: &str = "state/chain.json";
+/// How much of a failure's text is kept: enough for the sentence that says
+/// when a limit resets and where to lift it.
+const MAX_SAID: usize = 600;
 
 pub struct Reply {
     pub text: String,
@@ -79,7 +83,10 @@ impl Failure {
         // down. Cut before shortening: half a secret would pass the rules.
         Failure {
             class,
-            message: crate::redact::redact(&message).chars().take(300).collect(),
+            message: crate::redact::redact(&message)
+                .chars()
+                .take(MAX_SAID)
+                .collect(),
         }
     }
 }
@@ -158,6 +165,10 @@ struct BackendState {
     strikes: u32,
     disabled: bool,
     last_error: String,
+    /// When it last failed; 0 when it has not since it last answered.
+    failed_at: u64,
+    /// The usage limit the last failure was about.
+    limit: Option<Limit>,
     /// Times of the calls of the last hour.
     calls: Vec<u64>,
 }
@@ -201,6 +212,12 @@ impl Chain {
                     strikes: num("strikes") as u32,
                     disabled: v.get("disabled") == Some(&Value::Bool(true)),
                     last_error: v.str_at("last_error").unwrap_or("").to_string(),
+                    failed_at: num("failed_at"),
+                    limit: v.get("limit").map(|l| Limit {
+                        window: l.str_at("window").unwrap_or("").to_string(),
+                        resets_at: l.num_at("resets_at").unwrap_or(0),
+                        link: l.str_at("link").unwrap_or("").to_string(),
+                    }),
                     calls: v
                         .get("calls")
                         .and_then(Value::as_array)
@@ -228,7 +245,7 @@ impl Chain {
         let mut members: Vec<(String, Value)> = state
             .iter()
             .map(|(name, s)| {
-                let fields = vec![
+                let mut fields = vec![
                     (
                         "blocked_until".to_string(),
                         Value::Num(s.blocked_until as f64),
@@ -236,11 +253,22 @@ impl Chain {
                     ("strikes".to_string(), Value::Num(f64::from(s.strikes))),
                     ("disabled".to_string(), Value::Bool(s.disabled)),
                     ("last_error".to_string(), Value::Str(s.last_error.clone())),
+                    ("failed_at".to_string(), Value::Num(s.failed_at as f64)),
                     (
                         "calls".to_string(),
                         Value::Arr(s.calls.iter().map(|&t| Value::Num(t as f64)).collect()),
                     ),
                 ];
+                if let Some(l) = &s.limit {
+                    fields.push((
+                        "limit".to_string(),
+                        Value::Obj(vec![
+                            ("window".to_string(), Value::Str(l.window.clone())),
+                            ("resets_at".to_string(), Value::Num(l.resets_at as f64)),
+                            ("link".to_string(), Value::Str(l.link.clone())),
+                        ]),
+                    ));
+                }
                 (name.clone(), Value::Obj(fields))
             })
             .collect();
@@ -332,6 +360,8 @@ impl Chain {
                             Ok(value) => {
                                 st.strikes = 0;
                                 st.last_error.clear();
+                                st.failed_at = 0;
+                                st.limit = None;
                                 crate::access::clear(&self.space_dir, name);
                                 crate::access::touch(&self.space_dir, name, now);
                                 self.answered.borrow_mut().insert(name.to_string(), now);
@@ -351,12 +381,23 @@ impl Chain {
                     }
                     Err(failure) => {
                         st.last_error.clone_from(&failure.message);
+                        st.failed_at = now;
+                        st.limit = None;
                         match failure.class {
                             Class::Quota => {
-                                st.strikes += 1;
-                                st.blocked_until = now
-                                    + (QUOTA_FIRST_BLOCK << (st.strikes - 1).min(8))
-                                        .min(QUOTA_MAX_BLOCK);
+                                let limit = limit::read(&failure.message, now);
+                                if limit.resets_at > now {
+                                    // The provider named the time: asking
+                                    // before it only collects refusals.
+                                    st.strikes = 0;
+                                    st.blocked_until = limit.resets_at;
+                                } else {
+                                    st.strikes += 1;
+                                    st.blocked_until = now
+                                        + (QUOTA_FIRST_BLOCK << (st.strikes - 1).min(8))
+                                            .min(QUOTA_MAX_BLOCK);
+                                }
+                                st.limit = Some(limit);
                             }
                             Class::Retired => {
                                 st.disabled = true;
@@ -474,9 +515,30 @@ impl Chain {
                         now,
                     );
                 }
+                if failure.class == Class::Quota {
+                    self.keep_limit(b.name(), &failure.message, now);
+                }
                 Err(format!("{:?}: {}", failure.class, failure.message))
             }
         }
+    }
+
+    /// Keeps a limit that a probe ran into, when the answer says when it
+    /// resets: the next call would only be refused too.
+    fn keep_limit(&self, name: &str, said: &str, now: u64) {
+        let limit = limit::read(said, now);
+        let mut state = self.load();
+        let st = state.entry(name.to_string()).or_default();
+        // One switched off by hand stays so.
+        if limit.resets_at <= now || st.disabled {
+            return;
+        }
+        st.strikes = 0;
+        st.blocked_until = limit.resets_at;
+        st.last_error = said.to_string();
+        st.failed_at = now;
+        st.limit = Some(limit);
+        self.save(&state);
     }
 
     /// Sends one small request to each backend that went a day without a
@@ -512,6 +574,8 @@ impl Chain {
     pub fn switch(&self, name: &str, on: bool) {
         let mut state = self.load();
         let st = state.entry(name.to_string()).or_default();
+        st.failed_at = 0;
+        st.limit = None;
         if on {
             st.disabled = false;
             st.blocked_until = 0;
@@ -563,6 +627,8 @@ impl Chain {
                         (false, _) => Condition::Ready,
                     },
                     until: if blocked { st.blocked_until } else { 0 },
+                    failed_at: if blocked { st.failed_at } else { 0 },
+                    limit: st.limit.filter(|_| blocked && !st.disabled),
                     detail: if blocked {
                         st.last_error
                     } else {
@@ -588,6 +654,14 @@ impl Chain {
                         (s.until - now).div_ceil(3600),
                         s.detail
                     ),
+                    Condition::Waiting if s.limit.as_ref().is_some_and(|l| l.resets_at > now) => {
+                        let window = s.limit.as_ref().map_or("", |l| l.window.as_str());
+                        format!(
+                            "{} limit used up, resets {}",
+                            if window.is_empty() { "usage" } else { window },
+                            crate::time::iso_local(s.until)[..16].replace('T', " ")
+                        )
+                    }
                     Condition::Waiting => {
                         format!("waiting {} min: {}", (s.until - now).div_ceil(60), s.detail)
                     }
@@ -649,6 +723,10 @@ pub struct Standing {
     pub condition: Condition,
     /// Unix seconds; 0 when ready.
     pub until: u64,
+    /// When the failure that keeps it waiting was seen; 0 when none.
+    pub failed_at: u64,
+    /// The usage limit it waits for, when that is why.
+    pub limit: Option<Limit>,
     pub detail: String,
     pub calls_this_hour: usize,
     /// 0 for no limit.
@@ -2114,6 +2192,79 @@ pub mod tests {
             "{:?}",
             third.status(5000)
         );
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    /// A backend whose limit is spent, in the words OpenCode Go uses.
+    struct Spent(RefCell<usize>);
+
+    impl Backend for Spent {
+        fn name(&self) -> &str {
+            "opencode:m"
+        }
+        fn provider(&self) -> &str {
+            "opencode"
+        }
+        fn call(&self, _system: &str, _user: &str) -> Result<Reply, Failure> {
+            *self.0.borrow_mut() += 1;
+            Err(Failure::new(
+                Class::Quota,
+                "HTTP 429: OpenCode Go usage limit reached (weekly, resets in 1d 9h). To keep going now, turn on Use balance at https://opencode.ai/console/org_EXAMPLE/go?use_balance=1 (it switches back)",
+            ))
+        }
+    }
+
+    #[test]
+    fn a_limit_that_says_when_it_resets_is_waited_out() {
+        let space = temp_space();
+        let make = || {
+            Chain::new(
+                vec![
+                    Box::new(Spent(RefCell::new(0))) as Box<dyn Backend>,
+                    Box::new(Scripted::new("b:1", vec![Ok("good"), Ok("good")])),
+                ],
+                &space,
+            )
+        };
+        let reset = 1000 + 33 * HOUR;
+        assert_eq!(make().complete("s", "u", 1000, &ok).unwrap().1.attempts, 2);
+        // Far past the longest ordinary back-off it is still not asked.
+        let late = make().complete("s", "u", reset - 60, &ok).unwrap().1;
+        assert_eq!((late.backend.as_str(), late.attempts), ("b:1", 1));
+        // Another process reads the same: the limit, its end and the link.
+        let standing = make().report(reset - 60).remove(0);
+        let limit = standing.limit.unwrap();
+        assert_eq!(
+            (limit.window.as_str(), limit.resets_at, standing.until),
+            ("weekly", reset, reset)
+        );
+        assert!(limit.link.ends_with("use_balance=1"), "{}", limit.link);
+        assert_eq!(standing.failed_at, 1000);
+        assert!(
+            make().status(reset - 60)[0].contains("weekly limit used up, resets "),
+            "{:?}",
+            make().status(reset - 60)
+        );
+        // Once it has reset the model is ready, and asked again.
+        assert!(make().report(reset).remove(0).limit.is_none());
+        assert_eq!(make().complete("s", "u", reset, &ok).unwrap().1.attempts, 2);
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
+    fn a_probe_that_meets_a_limit_keeps_it_unless_the_model_is_off() {
+        let space = temp_space();
+        let c = Chain::new(vec![Box::new(Spent(RefCell::new(0)))], &space);
+        let now = crate::time::now_secs();
+        assert!(c.probe(&|_| Ok(()))[0].1.is_err());
+        assert!(c.report(now).remove(0).limit.is_some());
+        c.switch("opencode:m", false);
+        assert!(c.probe(&|_| Ok(()))[0].1.is_err());
+        let off = c.report(now).remove(0);
+        assert!(off.condition == Condition::SwitchedOff && off.limit.is_none());
+        // Switched on by hand, it is asked at once.
+        c.switch("opencode:m", true);
+        assert!(c.any_ready(now));
         fs::remove_dir_all(&space).unwrap();
     }
 

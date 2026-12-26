@@ -361,4 +361,85 @@ pub const TABLE: &[(&str, &str)] = &[
         "{provider} rejected the key, so {which} won’t answer",
         "{provider} anahtarı reddetti, bu yüzden {which} yanıt vermeyecek",
     ),
+    // Models: a spent limit and a failed call
+    (
+        "Weekly limit used up",
+        "Haftalık sınır doldu",
+    ),
+    (
+        "Monthly limit used up",
+        "Aylık sınır doldu",
+    ),
+    (
+        "Daily limit used up",
+        "Günlük sınır doldu",
+    ),
+    (
+        "5-hour limit used up",
+        "5 saatlik sınır doldu",
+    ),
+    (
+        "Usage limit used up",
+        "Kullanım sınırı doldu",
+    ),
+    (
+        "Error {code}",
+        "Hata {code}",
+    ),
+    (
+        "Checked, still over the limit",
+        "Denendi, sınır hâlâ dolu",
+    ),
+    (
+        "Resets in",
+        "Sıfırlanmaya",
+    ),
+    (
+        "{d} d {h} h",
+        "{d} g {h} sa",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model and goes to the next one",
+        "{provider} yeniden istek kabul edecek: {when}. O zamana kadar Quipu bu modeli atlar ve sonrakine geçer",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model",
+        "{provider} yeniden istek kabul edecek: {when}. O zamana kadar Quipu bu modeli atlar",
+    ),
+    (
+        "To use it sooner, let {provider} charge your balance, then press Probe",
+        "Daha erken kullanmak için {provider} hizmetinin bakiyenizden ödeme almasına izin verin, sonra Yokla düğmesine basın",
+    ),
+    (
+        "{provider} did not say when its limit resets. Quipu tries this model again at {time}",
+        "{provider} sınırın ne zaman sıfırlanacağını söylemedi. Quipu bu modeli yeniden deneyecek: {time}",
+    ),
+    (
+        "{provider} answered with an error. Quipu tries this model again at {time}",
+        "{provider} hata döndürdü. Quipu bu modeli yeniden deneyecek: {time}",
+    ),
+    (
+        "No answer from {provider}. Quipu tries this model again at {time}",
+        "{provider} yanıt vermedi. Quipu bu modeli yeniden deneyecek: {time}",
+    ),
+    (
+        "The check failed. This is what came back",
+        "Deneme başarısız oldu. Gelen yanıt bu",
+    ),
+    (
+        "Turn on Use balance",
+        "Use balance seçeneğini aç",
+    ),
+    (
+        "Show the provider’s answer",
+        "Sağlayıcının yanıtını göster",
+    ),
+    (
+        "Hide the provider’s answer",
+        "Sağlayıcının yanıtını gizle",
+    ),
+    (
+        "{provider} has used up its limit. Backup {n} is writing the records until it resets",
+        "{provider} sınırını doldurdu. Sıfırlanana kadar kayıtları yedek {n} yazıyor",
+    ),
 ];

@@ -367,4 +367,85 @@ pub const TABLE: &[(&str, &str)] = &[
         "{provider} rejected the key, so {which} won’t answer",
         "{provider} کلید را رد کرد، پس {which} پاسخ نمی‌دهد",
     ),
+    // Models: a spent limit and a failed call
+    (
+        "Weekly limit used up",
+        "سقف هفتگی تمام شد",
+    ),
+    (
+        "Monthly limit used up",
+        "سقف ماهانه تمام شد",
+    ),
+    (
+        "Daily limit used up",
+        "سقف روزانه تمام شد",
+    ),
+    (
+        "5-hour limit used up",
+        "سقف ۵ ساعته تمام شد",
+    ),
+    (
+        "Usage limit used up",
+        "سقف استفاده تمام شد",
+    ),
+    (
+        "Error {code}",
+        "خطای {code}",
+    ),
+    (
+        "Checked, still over the limit",
+        "بررسی شد، سقف هنوز پر است",
+    ),
+    (
+        "Resets in",
+        "بازنشانی تا",
+    ),
+    (
+        "{d} d {h} h",
+        "{d} روز {h} ساعت",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model and goes to the next one",
+        "{provider} دوباره درخواست می‌پذیرد: {when}. تا آن زمان Quipu از این مدل می‌گذرد و سراغ بعدی می‌رود",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model",
+        "{provider} دوباره درخواست می‌پذیرد: {when}. تا آن زمان Quipu از این مدل می‌گذرد",
+    ),
+    (
+        "To use it sooner, let {provider} charge your balance, then press Probe",
+        "برای استفادهٔ زودتر، اجازه دهید {provider} از موجودی شما برداشت کند و سپس «آزمایش» را بزنید",
+    ),
+    (
+        "{provider} did not say when its limit resets. Quipu tries this model again at {time}",
+        "{provider} نگفت سقف کی بازنشانی می‌شود. Quipu این مدل را دوباره امتحان می‌کند: {time}",
+    ),
+    (
+        "{provider} answered with an error. Quipu tries this model again at {time}",
+        "{provider} با خطا پاسخ داد. Quipu این مدل را دوباره امتحان می‌کند: {time}",
+    ),
+    (
+        "No answer from {provider}. Quipu tries this model again at {time}",
+        "{provider} پاسخ نداد. Quipu این مدل را دوباره امتحان می‌کند: {time}",
+    ),
+    (
+        "The check failed. This is what came back",
+        "بررسی ناموفق بود. این پاسخ دریافت شد",
+    ),
+    (
+        "Turn on Use balance",
+        "روشن کردن Use balance",
+    ),
+    (
+        "Show the provider’s answer",
+        "نمایش پاسخ ارائه‌دهنده",
+    ),
+    (
+        "Hide the provider’s answer",
+        "پنهان کردن پاسخ ارائه‌دهنده",
+    ),
+    (
+        "{provider} has used up its limit. Backup {n} is writing the records until it resets",
+        "سقف {provider} تمام شده است. تا بازنشانی، پشتیبان {n} رکوردها را می‌نویسد",
+    ),
 ];

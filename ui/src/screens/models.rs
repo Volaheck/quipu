@@ -1,5 +1,6 @@
 //! Models and their call usage: the chain with its rows, the form that adds
 //! a model, the day-by-day calls and the keys the models need.
+use crate::screens::limit_hint::{self, AMBER, RED};
 use crate::screens::model_ops::{AddForm, EditForm, Ops};
 use crate::{
     api,
@@ -59,6 +60,10 @@ fn chain_note(models: &[api::Model], waiting: usize) -> Option<(&'static str, St
                     },
                     &[("provider", provider(kind)), ("n", n)],
                 ),
+                None if main.limit.as_ref().is_some_and(|l| l.resets_at.is_some()) => tf(
+                    "{provider} has used up its limit. Backup {n} is writing the records until it resets",
+                    &[("provider", provider(kind)), ("n", n)],
+                ),
                 None => tf(
                     if limited {
                         "The main model is not answering. Backup {n} is writing the records, within its hourly limit"
@@ -87,8 +92,14 @@ pub(crate) fn provider(kind: &str) -> String {
 
 /// One model of the chain. `rank` is its place among the models in use (the
 /// main one is 0) and `None` when it is switched off; `main_down` says the
-/// main model is not answering.
-fn model_row(m: api::Model, rank: Option<usize>, main_down: bool, ops: Ops) -> impl IntoView {
+/// main model is not answering, `more` that another one in use follows.
+fn model_row(
+    m: api::Model,
+    rank: Option<usize>,
+    main_down: bool,
+    more: bool,
+    ops: Ops,
+) -> impl IntoView {
     let on = rank.is_some();
     let main = rank == Some(0);
     let accent = ctx().accent();
@@ -99,7 +110,12 @@ fn model_row(m: api::Model, rank: Option<usize>, main_down: bool, ops: Ops) -> i
     };
     let num = rank.map_or("–".to_string(), |n| (n + 1).to_string());
     let locked = m.locked().cloned();
-    let color = if m.usable() { "#3DDC6E" } else { "#FF6B6B" };
+    let spent = m.limit.clone().filter(|_| locked.is_none());
+    let color = match (&spent, m.usable()) {
+        (Some(_), _) => AMBER,
+        (None, true) => "#3DDC6E",
+        (None, false) => RED,
+    };
     // The state says what happened and when it is tried again, as the
     // design's "Timed out, next try 13:20".
     let by_hand = m.detail.contains("by hand");
@@ -126,8 +142,10 @@ fn model_row(m: api::Model, rank: Option<usize>, main_down: bool, ops: Ops) -> i
         tr("Switched off by hand").to_string()
     } else if let Some(a) = &locked {
         format!("{} · {}", crate::screens::access_hint::word(a), provider(kind))
-    } else if m.state != "ready" && !m.detail.is_empty() {
-        m.detail.clone()
+    } else if let Some(limit) = &spent {
+        format!("{} · {}", limit_hint::spent(limit), provider(kind))
+    } else if let Some(word) = limit_hint::error_word(&m.detail).filter(|_| m.state == "waiting") {
+        format!("{word} · {}", provider(kind))
     } else {
         format!("{state} · {}", provider(kind))
     };
@@ -141,6 +159,28 @@ fn model_row(m: api::Model, rank: Option<usize>, main_down: bool, ops: Ops) -> i
         Some(n) => (used.min(n), n.saturating_sub(used)),
         None => (usize::from(used > 0), usize::from(used == 0)),
     };
+    let mut meter = Meter {
+        label: tr("This hour"),
+        value: used.to_string(),
+        of,
+        bars: (bar_used as u64, bar_rest as u64),
+        color: if on { "#F2F2F3" } else { "#85868C" },
+        rest: if limit.is_some() { ".16" } else { ".06" },
+        tip: String::new(),
+    };
+    // A spent limit counts down to its reset instead.
+    if let Some((l, resets)) = spent.as_ref().and_then(|l| Some((l, l.resets_at.as_ref()?))) {
+        let left = fmt::until(resets).min(l.seconds);
+        meter = Meter {
+            label: tr("Resets in"),
+            value: fmt::left(resets),
+            of: String::new(),
+            bars: if l.seconds > 0 { (l.seconds - left, left) } else { (1, 0) },
+            color: AMBER,
+            rest: ".16",
+            tip: fmt::date_time(resets),
+        };
+    }
     let name = m.name.clone();
     // The place of this line in the config's list, which the buttons move.
     let place = {
@@ -181,6 +221,8 @@ fn model_row(m: api::Model, rank: Option<usize>, main_down: bool, ops: Ops) -> i
     };
     let name_edit = name.clone();
     let locked_sub = locked.is_some();
+    let is_spent = spent.is_some();
+    let failing = locked.is_none() && !by_hand && m.state != "ready" && !m.detail.is_empty();
     let sub = {
         let name = name.clone();
         move || {
@@ -190,18 +232,27 @@ fn model_row(m: api::Model, rank: Option<usize>, main_down: bool, ops: Ops) -> i
                 .said
                 .with(|s| s.iter().find(|(n, ..)| *n == name).cloned())
             {
-                (if ok { "#3DDC6E" } else { "#FF6B6B" }, text)
+                match limit_hint::error_word(&text) {
+                    _ if ok => ("#3DDC6E", text),
+                    _ if is_spent => (AMBER, tr("Checked, still over the limit").to_string()),
+                    Some(word) => (RED, word),
+                    None => (RED, text),
+                }
             } else if hand.get() {
                 (
                     "#85868C",
                     tr("Has options set by hand, kept as they are").to_string(),
                 )
             } else if locked_sub {
-                ("#FF6B6B", sub_default.clone())
+                (RED, sub_default.clone())
+            } else if is_spent {
+                (AMBER, sub_default.clone())
+            } else if failing && on {
+                (RED, sub_default.clone())
             } else {
                 ("#85868C", sub_default.clone())
             };
-            view! { <span style=format!("font-size:12px;color:{color}")>{text}</span> }
+            view! { <span title=text.clone() style=format!("font-size:12px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:{color}")>{text.clone()}</span> }
         }
     };
     let count = move || ops.chain.with(|c| c.lines.len());
@@ -219,12 +270,43 @@ fn model_row(m: api::Model, rank: Option<usize>, main_down: bool, ops: Ops) -> i
         "border:1px solid #85868C".to_string()
     } else if locked.is_some() {
         "border:1.5px solid #FF6B6B".to_string()
+    } else if spent.is_some() {
+        format!("border:1.5px solid {AMBER}")
     } else {
         format!("background:{color}")
     };
     let no_main = Signal::derive(move || ops.busy.get() || main || !on);
     // The note under the row, until a try of this model is on its way or
     // has said something of its own.
+    let waits = {
+        let name = name_probe.clone();
+        let text = limit_hint::sentence(&m, &provider(kind), more);
+        let link = spent.map(|l| l.link).unwrap_or_default();
+        let (locked, seen, detail) = (locked.is_some(), m.failed_at.clone(), m.detail.clone());
+        move || {
+            if locked || ops.trying.with(|t| t.contains(&name)) {
+                return None;
+            }
+            let said = ops
+                .said
+                .with(|s| s.iter().find(|(n, ..)| *n == name).cloned());
+            match said {
+                Some((_, true, _)) => None,
+                // A probe that failed on its own: nothing waits for it.
+                Some((_, false, said)) if !is_spent => Some(limit_hint::hint(
+                    ops,
+                    name.clone(),
+                    tr("The check failed. This is what came back").to_string(),
+                    None,
+                    String::new(),
+                    &said,
+                )),
+                _ => failing.then(|| {
+                    limit_hint::hint(ops, name.clone(), text.clone(), seen.clone(), link.clone(), &detail)
+                }),
+            }
+        }
+    };
     let hint = locked.map(|a| {
         let (name, provider) = (name_probe.clone(), provider(kind));
         move || {
@@ -239,7 +321,7 @@ fn model_row(m: api::Model, rank: Option<usize>, main_down: bool, ops: Ops) -> i
         }
     };
     view! {
-        <div style=format!("display:grid;grid-template-columns:24px minmax(0,1fr) 190px auto;gap:16px;align-items:center;padding:12px 14px;border-radius:10px;background:#0E0F11;position:relative;transition:opacity .2s;opacity:{}{}", if on { "1" } else { "0.65" }, if on { "" } else { ";margin-top:8px" })>
+        <div class="mrow" style=format!("opacity:{}{}", if on { "1" } else { "0.65" }, if on { "" } else { ";margin-top:8px" })>
             <span class="mono" style=format!("font-size:12px;width:24px;height:24px;line-height:24px;text-align:center;border-radius:6px;background:{};color:{}", if main { accent } else { "#232428" }, if main { "#0E0F11" } else { "#9A9BA1" })>{num}</span>
             <span style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
                 <span style="display: flex; align-items: baseline; gap: 8px; min-width: 0">
@@ -254,17 +336,17 @@ fn model_row(m: api::Model, rank: Option<usize>, main_down: bool, ops: Ops) -> i
                     {sub}
                 </span>
             </span>
-            <span style="display: flex; flex-direction: column; gap: 6px">
-                <span style="display: flex; align-items: baseline; justify-content: space-between; font-size: 12px">
-                    <span class="t3">{tr("This hour")}</span>
-                    <span style="font-variant-numeric: tabular-nums">{used.to_string()}" "<span class="t3">{of}</span></span>
+            <span class="mrow-use" title=meter.tip style="display: flex; flex-direction: column; gap: 8px">
+                <span style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; white-space: nowrap">
+                    <span class="t3">{meter.label}</span>
+                    <span style="font-variant-numeric: tabular-nums">{meter.value}" "<span class="t3">{meter.of}</span></span>
                 </span>
                 <span aria-hidden="true" style="display: flex; gap: 2px; height: 4px">
-                    <span style=format!("border-radius:2px;flex:{bar_used} 1 0;background:{};min-width:{}", if on { "#F2F2F3" } else { "#85868C" }, if used > 0 { "3px" } else { "0" })></span>
-                    <span style=format!("border-radius:2px;flex:{bar_rest} 1 0;background:rgba(242,242,243,{})", if limit.is_some() { ".16" } else { ".06" })></span>
+                    <span style=format!("border-radius:2px;flex:{} 1 0;background:{};min-width:{}", meter.bars.0, meter.color, if meter.bars.0 > 0 { "3px" } else { "0" })></span>
+                    <span style=format!("border-radius:2px;flex:{} 1 0;background:rgba(242,242,243,{})", meter.bars.1, meter.rest)></span>
                 </span>
             </span>
-            <span style="display: flex; align-items: center; gap: 4px; justify-content: flex-end">
+            <span class="mrow-ctl">
                 <button type="button" class="icn" aria-label=tr("Make main") title=tr("Make main") disabled=move || no_main.get() on:click=move |_| ops.make_main(name_main.clone())>{icon("M5 4h14M12 20V9M7 13l5-5 5 5")}</button>
                 <button type="button" class="icn" aria-label=tr("Move up") title=tr("Move up") disabled=move || ops.busy.get() || up_dead.get() on:click=move |_| { if let Some(at) = place_up() { ops.move_by(at, true) } }>{icon("M12 19V5M6 11l6-6 6 6")}</button>
                 <button type="button" class="icn" aria-label=tr("Move down") title=tr("Move down") disabled=move || ops.busy.get() || down_dead.get() on:click=move |_| { if let Some(at) = place_down() { ops.move_by(at, false) } }>{icon("M12 5v14M6 13l6 6 6-6")}</button>
@@ -277,7 +359,20 @@ fn model_row(m: api::Model, rank: Option<usize>, main_down: bool, ops: Ops) -> i
             </span>
         </div>
         {hint}
+        {waits}
     }
+}
+
+/// The small bar of a row: the calls of this hour, or the time to a reset.
+struct Meter {
+    label: &'static str,
+    value: String,
+    of: String,
+    /// The filled part and the rest, in any unit.
+    bars: (u64, u64),
+    color: &'static str,
+    rest: &'static str,
+    tip: String,
 }
 
 /// A model of the status by name: itself, its place among the models in use,
@@ -330,7 +425,7 @@ pub fn Models() -> impl IntoView {
         <For each=move || names.get() key=|name| name.clone() children=move |name: String| {
             let (row, open, after) = (name.clone(), name.clone(), name);
             view! {
-                {move || placed(status, &row).map(|(m, rank, main_down, _)| model_row(m, rank, main_down, ops))}
+                {move || placed(status, &row).map(|(m, rank, main_down, more)| model_row(m, rank, main_down, more, ops))}
                 {move || (ops.editing.get().as_deref() == Some(open.as_str())).then(|| view! { <EditForm ops=ops/> })}
                 {move || placed(status, &after).is_some_and(|p| p.3).then(|| view! { <span class="mono t3" aria-hidden="true" style="padding-left: 27px; font-size: 12px; line-height: 20px"><span style="color: #3A3B41">"│"</span>"  "{tr("if it does not answer")}</span> })}
             }

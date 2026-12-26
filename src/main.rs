@@ -21,6 +21,7 @@ mod hook;
 mod import;
 mod index;
 mod json;
+mod limit;
 mod log;
 mod mcp;
 mod newfile;

@@ -382,4 +382,85 @@ pub const TABLE: &[(&str, &str)] = &[
         "{provider} rejected the key, so {which} won’t answer",
         "{provider} rechazó la clave, así que {which} no responderá",
     ),
+    // Models: a spent limit and a failed call
+    (
+        "Weekly limit used up",
+        "Límite semanal agotado",
+    ),
+    (
+        "Monthly limit used up",
+        "Límite mensual agotado",
+    ),
+    (
+        "Daily limit used up",
+        "Límite diario agotado",
+    ),
+    (
+        "5-hour limit used up",
+        "Límite de 5 horas agotado",
+    ),
+    (
+        "Usage limit used up",
+        "Límite de uso agotado",
+    ),
+    (
+        "Error {code}",
+        "Error {code}",
+    ),
+    (
+        "Checked, still over the limit",
+        "Comprobado, el límite sigue agotado",
+    ),
+    (
+        "Resets in",
+        "Se renueva en",
+    ),
+    (
+        "{d} d {h} h",
+        "{d} d {h} h",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model and goes to the next one",
+        "{provider} volverá a aceptar solicitudes: {when}. Hasta entonces Quipu omite este modelo y pasa al siguiente",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model",
+        "{provider} volverá a aceptar solicitudes: {when}. Hasta entonces Quipu omite este modelo",
+    ),
+    (
+        "To use it sooner, let {provider} charge your balance, then press Probe",
+        "Para usarlo antes, permite que {provider} cobre de tu saldo y pulsa Probar",
+    ),
+    (
+        "{provider} did not say when its limit resets. Quipu tries this model again at {time}",
+        "{provider} no dijo cuándo se renueva su límite. Quipu volverá a probar este modelo: {time}",
+    ),
+    (
+        "{provider} answered with an error. Quipu tries this model again at {time}",
+        "{provider} respondió con un error. Quipu volverá a probar este modelo: {time}",
+    ),
+    (
+        "No answer from {provider}. Quipu tries this model again at {time}",
+        "{provider} no respondió. Quipu volverá a probar este modelo: {time}",
+    ),
+    (
+        "The check failed. This is what came back",
+        "La comprobación falló. Esto es lo que se recibió",
+    ),
+    (
+        "Turn on Use balance",
+        "Activar Use balance",
+    ),
+    (
+        "Show the provider’s answer",
+        "Mostrar la respuesta del proveedor",
+    ),
+    (
+        "Hide the provider’s answer",
+        "Ocultar la respuesta del proveedor",
+    ),
+    (
+        "{provider} has used up its limit. Backup {n} is writing the records until it resets",
+        "{provider} agotó su límite. El respaldo {n} escribe los registros hasta que se renueve",
+    ),
 ];

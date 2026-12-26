@@ -224,6 +224,9 @@ struct Failures {
     tries: u32,
     /// Unix seconds of that part, or of the last failure, counted or not.
     last_at: u64,
+    /// How often the check of a record about the user got no answer, since
+    /// that part. Counted apart: the rule is given up for its own failures.
+    checks: u32,
 }
 
 impl Failures {
@@ -238,12 +241,13 @@ impl Failures {
         Failures {
             tries: next() as u32,
             last_at: next(),
+            checks: next() as u32,
         }
     }
 
     fn save(&self, space_dir: &Path, session: &str) {
         if fs::create_dir_all(space_dir.join(ATTEMPTS_DIR)).is_ok() {
-            let numbers = format!("{} {}", self.tries, self.last_at);
+            let numbers = format!("{} {} {}", self.tries, self.last_at, self.checks);
             let _ = fs::write(Failures::file(space_dir, session), numbers);
         }
     }
@@ -537,6 +541,8 @@ fn richness(text: &str, other: &str) -> usize {
 struct Fail {
     why: String,
     cause: Cause,
+    /// Whether it was the check of a record about the user that failed.
+    check: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -575,6 +581,7 @@ impl From<io::Error> for Fail {
         Fail {
             why: format!("store: {e}"),
             cause: Cause::Store,
+            check: false,
         }
     }
 }
@@ -658,8 +665,8 @@ impl Session<'_> {
     }
 
     /// The failed tries of the events being drained, before this round.
-    fn tries(&self) -> u32 {
-        Failures::of(self.opts.space_dir, &self.id).tries
+    fn failed_checks(&self) -> u32 {
+        Failures::of(self.opts.space_dir, &self.id).checks
     }
 
     /// Whether `record` was made from work done after the events being
@@ -765,13 +772,12 @@ impl Session<'_> {
             draft.updates.clear();
             draft.supersedes.clear();
         }
-        // A rule by hand that changed is replaced, whichever field names it.
-        let rule_by_hand = |r: &&Version| r.origin == BY_HAND && r.project == USER_SCOPE;
+        // A rule by hand that is named as revised stays beside the draft: the
+        // check was shown only the new words, not what they would take away.
         let outdated: Vec<u128> = draft
             .supersedes
             .iter()
             .filter_map(shown)
-            .chain(draft.updates.iter().filter_map(shown).filter(rule_by_hand))
             .map(|r| r.id)
             .take(MAX_SUPERSEDES)
             .collect();
@@ -960,6 +966,7 @@ impl Session<'_> {
             return Err(Fail {
                 why: why.clone(),
                 cause: Cause::Model(Got::NotAsked),
+                check: false,
             });
         }
         let mut index = Index::open(self.opts.space_dir)?;
@@ -1073,6 +1080,7 @@ impl Session<'_> {
                 return Err(Fail {
                     why,
                     cause: Cause::Model(got),
+                    check: false,
                 });
             }
         };
@@ -1134,8 +1142,8 @@ impl Session<'_> {
                 }
                 let said = match self.said_by_user(&draft, prompts) {
                     Ok(said) => said,
-                    // On the last try the rest is kept without the rule.
-                    Err(no) if self.tries() + 1 >= MAX_ATTEMPTS => {
+                    // The third time the rest is kept without the rule.
+                    Err(no) if self.failed_checks() + 1 >= MAX_ATTEMPTS => {
                         call.note =
                             "a record about the user is lost: its check got no answer".into();
                         self.log_call(USER_SCOPE, &Call::default(), 0, 0, Some(&no.why));
@@ -1152,7 +1160,11 @@ impl Session<'_> {
                             Got::Empty => Cause::Model(got),
                             _ => Cause::CutOff,
                         };
-                        return Err(Fail { why, cause });
+                        return Err(Fail {
+                            why,
+                            cause,
+                            check: true,
+                        });
                     }
                 };
                 if !said {
@@ -1492,6 +1504,7 @@ impl Session<'_> {
                 let begun = Failures {
                     tries: 0,
                     last_at: now,
+                    ..Failures::default()
                 };
                 begun.save(space_dir, &session);
             }
@@ -1784,7 +1797,12 @@ fn exchanges_written(index: &mut Index, session: &str, events: &[Event]) -> io::
 /// round, or parks them when this was the last try that counts.
 fn set_back(opts: &Options, report: &mut Report, id: &str, claim: &Path, fail: &Fail) {
     let mut past = Failures::of(opts.space_dir, id);
-    past.tries += u32::from(fail.cause.counts());
+    let count = if fail.check {
+        &mut past.checks
+    } else {
+        &mut past.tries
+    };
+    *count += u32::from(fail.cause.counts());
     if fail.cause.asked() {
         past.last_at = opts.now;
     }
@@ -2184,7 +2202,11 @@ pub fn unpark(space_dir: &Path) -> io::Result<usize> {
             let name = entry.file_name().to_string_lossy().into_owned();
             if let Some((session, at)) = name.rsplit_once('-') {
                 let last_at = at.parse().unwrap_or(0);
-                Failures { tries: 0, last_at }.save(space_dir, session);
+                Failures {
+                    last_at,
+                    ..Failures::default()
+                }
+                .save(space_dir, session);
             }
             let _ = fs::remove_file(dir.join("why.txt"));
             release(&dir, &spool);
@@ -3700,11 +3722,12 @@ mod tests {
         assert!(run(true, "preference", by_hand).supersedes.is_empty());
         assert_eq!(run(false, "preference", by_hand).supersedes, ids(&[7]));
         // One from an earlier session is revised, not joined by a second. One
-        // by hand is replaced, also when it is named as revised.
+        // by hand stays when it is only named as revised.
         let both = r#""updates":"abcd1237, abcd1238""#;
         let changed = run(false, "preference", both);
-        assert_eq!((changed.id, changed.supersedes), (seeds[8].id, ids(&[7])));
-        assert_eq!(lost.get(), None, "the other one was replaced");
+        assert_eq!((changed.id, changed.supersedes), (seeds[8].id, vec![]));
+        let beside = run(false, "preference", r#""updates":"abcd1237""#);
+        assert!(beside.id != seeds[7].id && beside.supersedes.is_empty());
         assert!(run(true, "preference", both).supersedes.is_empty());
         // A record of the project stays there.
         let record = run(false, "preference", r#""updates":"abcd1230""#);
@@ -4390,6 +4413,34 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_is_given_up_for_failed_checks_only_not_for_other_failures() {
+        let space = temp_space();
+        turn(&space, "s1", 1);
+        let drafted = r#"{"records":[{"kind":"decision","title":"Hook does not fsync","what":"It renames."},{"kind":"preference","title":"User wants Rust for scripting","what":"The user said they always want Rust."}]}"#;
+        let useless = || vec![Ok("no JSON"), Ok("no JSON")];
+        for minutes in [0, 61] {
+            let chain = chain(&space, useless());
+            drain(&opts_after(&space, minutes), &chain).unwrap();
+        }
+        let failed = || {
+            let past = Failures::of(&space, "s1");
+            (past.tries, past.checks)
+        };
+        assert_eq!(failed(), (2, 0));
+        for checks in 1..=3 {
+            let chain = chain(&space, vec![Ok(drafted), Err(Class::Empty)]);
+            let report = drain(&opts_after(&space, 61 * (2 + checks)), &chain).unwrap();
+            assert_eq!(report.parked, 0);
+            if checks < 3 {
+                assert_eq!(failed(), (2, checks as u32));
+                assert!(titles(&space).is_empty(), "the rule still waits");
+            }
+        }
+        assert_eq!(titles(&space), ["Hook does not fsync"]);
+        fs::remove_dir_all(&space).unwrap();
+    }
+
+    #[test]
     fn a_check_that_a_working_model_gives_nothing_for_holds_nobody_back() {
         let space = temp_space();
         let drafted = r#"{"records":[{"kind":"preference","title":"User wants Rust for scripting","what":"The user said they always want Rust."}]}"#;
@@ -4400,7 +4451,7 @@ mod tests {
         let report = drain(&opts(&space, false), &chain(&space, script)).unwrap();
         assert!(report.no_model.is_none());
         assert_eq!((report.calls, report.failed), (2, 1));
-        assert_eq!(Failures::of(&space, "s1").tries, 1);
+        assert_eq!(Failures::of(&space, "s1").checks, 1);
         let kept = |session| Index::open(&space).unwrap().by_session(session).unwrap();
         assert!(kept("s1").is_empty(), "it waits whole");
         assert_eq!(kept("s2").len(), 3);

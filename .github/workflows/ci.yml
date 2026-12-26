@@ -26,6 +26,7 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       # The ignored ones are the larger walks, too slow without --release.
       - run: cargo test --release -- --include-ignored
+      - run: node --test scripts/opencode-plugin.test.mjs
       - name: No crates in the memory
         shell: bash
         run: |

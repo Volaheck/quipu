@@ -22,6 +22,20 @@ export default Plugin.define({
         child.unref();
       } catch (_) {}
     };
+    // Asks OpenCode itself. Without an answer the folder stays unknown, and the
+    // hook refuses what it cannot place.
+    const folderOf = async (id) => {
+      let timer;
+      try {
+        const late = new Promise((done) => { timer = setTimeout(done, 2000); });
+        const found = await Promise.race([ctx.session.get({ sessionID: id }), late]);
+        return found?.location?.directory ?? "";
+      } catch (_) {
+        return "";
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     try {
       iterator = ctx.event.subscribe({ types: [
         "session.created", "session.inbox.enqueued", "session.tool.input.started",
@@ -44,8 +58,12 @@ export default Plugin.define({
                 session = { cwd: "", text: "", calls: new Map() };
                 sessions.set(id, session);
               }
-              if (event.type === "session.created") session.cwd = data.location?.directory ?? "";
-              const base = { session_id: id, cwd: event.location?.directory ?? session.cwd ?? "" };
+              // The end of a turn carries no folder, and session.created came
+              // before this server started when an old session goes on.
+              const told = event.location?.directory ?? data.location?.directory;
+              if (told) session.cwd = told;
+              else if (!session.cwd) session.cwd = await folderOf(id);
+              const base = { session_id: id, cwd: session.cwd };
               switch (event.type) {
                 case "session.inbox.enqueued":
                   if (data.item?.type === "user") send({ hook_event_name: "UserPromptSubmit", ...base, prompt: data.item.payload?.text ?? "" });

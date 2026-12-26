@@ -267,8 +267,25 @@ pub struct Model {
     pub calls_this_hour: usize,
     pub hourly_limit: Option<usize>,
     pub detail: String,
+    /// When the failure that keeps it waiting was seen.
+    pub failed_at: Option<String>,
+    /// The usage limit it waits for, when that is why.
+    pub limit: Option<Limit>,
     /// Why it cannot answer: not signed in, or its key refused.
     pub access: Option<Access>,
+}
+
+/// A provider's usage limit that is spent.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Limit {
+    /// `5-hour`, `daily`, `weekly`, `monthly`, or empty when not said.
+    pub window: String,
+    /// How long that limit lasts; 0 when not known.
+    pub seconds: u64,
+    pub resets_at: Option<String>,
+    /// Where it can be lifted sooner; may be empty.
+    pub link: String,
 }
 
 impl Status {

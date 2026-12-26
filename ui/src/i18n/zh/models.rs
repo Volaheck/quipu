@@ -433,4 +433,85 @@ pub const TABLE: &[(&str, &str)] = &[
         "{provider} rejected the key, so {which} won’t answer",
         "{provider} 拒绝了密钥，{which} 不会回答",
     ),
+    // Models: a spent limit and a failed call
+    (
+        "Weekly limit used up",
+        "每周额度已用完",
+    ),
+    (
+        "Monthly limit used up",
+        "每月额度已用完",
+    ),
+    (
+        "Daily limit used up",
+        "每日额度已用完",
+    ),
+    (
+        "5-hour limit used up",
+        "5 小时额度已用完",
+    ),
+    (
+        "Usage limit used up",
+        "使用额度已用完",
+    ),
+    (
+        "Error {code}",
+        "错误 {code}",
+    ),
+    (
+        "Checked, still over the limit",
+        "已检查，额度仍未恢复",
+    ),
+    (
+        "Resets in",
+        "距离重置",
+    ),
+    (
+        "{d} d {h} h",
+        "{d} 天 {h} 小时",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model and goes to the next one",
+        "{provider} 将于 {when} 恢复接受请求。在此之前，Quipu 会跳过此模型，改用下一个",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model",
+        "{provider} 将于 {when} 恢复接受请求。在此之前，Quipu 会跳过此模型",
+    ),
+    (
+        "To use it sooner, let {provider} charge your balance, then press Probe",
+        "如需提前使用，请允许 {provider} 从余额扣费，然后点击“测试”",
+    ),
+    (
+        "{provider} did not say when its limit resets. Quipu tries this model again at {time}",
+        "{provider} 未说明额度何时重置。Quipu 将于 {time} 再次尝试此模型",
+    ),
+    (
+        "{provider} answered with an error. Quipu tries this model again at {time}",
+        "{provider} 返回了错误。Quipu 将于 {time} 再次尝试此模型",
+    ),
+    (
+        "No answer from {provider}. Quipu tries this model again at {time}",
+        "{provider} 没有响应。Quipu 将于 {time} 再次尝试此模型",
+    ),
+    (
+        "The check failed. This is what came back",
+        "检查失败，返回内容如下",
+    ),
+    (
+        "Turn on Use balance",
+        "开启 Use balance",
+    ),
+    (
+        "Show the provider’s answer",
+        "显示提供方的回复",
+    ),
+    (
+        "Hide the provider’s answer",
+        "隐藏提供方的回复",
+    ),
+    (
+        "{provider} has used up its limit. Backup {n} is writing the records until it resets",
+        "{provider} 的额度已用完。重置之前由备用 {n} 写入记录",
+    ),
 ];

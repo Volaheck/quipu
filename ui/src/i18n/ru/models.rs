@@ -433,4 +433,85 @@ pub const TABLE: &[(&str, &str)] = &[
         "{provider} rejected the key, so {which} won’t answer",
         "{provider} не принял ключ, поэтому {which} не ответит",
     ),
+    // Models: a spent limit and a failed call
+    (
+        "Weekly limit used up",
+        "Недельный лимит исчерпан",
+    ),
+    (
+        "Monthly limit used up",
+        "Месячный лимит исчерпан",
+    ),
+    (
+        "Daily limit used up",
+        "Дневной лимит исчерпан",
+    ),
+    (
+        "5-hour limit used up",
+        "Пятичасовой лимит исчерпан",
+    ),
+    (
+        "Usage limit used up",
+        "Лимит исчерпан",
+    ),
+    (
+        "Error {code}",
+        "Ошибка {code}",
+    ),
+    (
+        "Checked, still over the limit",
+        "Проверено, лимит ещё исчерпан",
+    ),
+    (
+        "Resets in",
+        "Сброс через",
+    ),
+    (
+        "{d} d {h} h",
+        "{d} д {h} ч",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model and goes to the next one",
+        "{provider} снова начнёт принимать запросы: {when}. До этого Quipu пропускает эту модель и идёт к следующей",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model",
+        "{provider} снова начнёт принимать запросы: {when}. До этого Quipu пропускает эту модель",
+    ),
+    (
+        "To use it sooner, let {provider} charge your balance, then press Probe",
+        "Чтобы не ждать, разрешите {provider} списывать с баланса и нажмите «Проверить»",
+    ),
+    (
+        "{provider} did not say when its limit resets. Quipu tries this model again at {time}",
+        "{provider} не говорит, когда сбросится лимит. Quipu снова попробует эту модель: {time}",
+    ),
+    (
+        "{provider} answered with an error. Quipu tries this model again at {time}",
+        "{provider} ответил ошибкой. Quipu снова попробует эту модель: {time}",
+    ),
+    (
+        "No answer from {provider}. Quipu tries this model again at {time}",
+        "{provider} не ответил. Quipu снова попробует эту модель: {time}",
+    ),
+    (
+        "The check failed. This is what came back",
+        "Проверка не прошла. Вот что пришло в ответ",
+    ),
+    (
+        "Turn on Use balance",
+        "Включить Use balance",
+    ),
+    (
+        "Show the provider’s answer",
+        "Показать ответ провайдера",
+    ),
+    (
+        "Hide the provider’s answer",
+        "Скрыть ответ провайдера",
+    ),
+    (
+        "{provider} has used up its limit. Backup {n} is writing the records until it resets",
+        "{provider} исчерпал лимит. До сброса записи пишет резервная модель {n}",
+    ),
 ];

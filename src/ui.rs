@@ -835,6 +835,20 @@ impl Server {
                             ));
                             members.push(("resting", Value::Bool(m.resting)));
                             members.push(("detail", s(&m.detail)));
+                            if m.failed_at > 0 {
+                                members.push(("failed_at", at(m.failed_at)));
+                            }
+                            if let Some(l) = &m.limit {
+                                let mut limit = vec![
+                                    ("window", s(&l.window)),
+                                    ("seconds", n(crate::limit::length(&l.window) as usize)),
+                                    ("link", s(&l.link)),
+                                ];
+                                if l.resets_at > 0 {
+                                    limit.push(("resets_at", at(l.resets_at)));
+                                }
+                                members.push(("limit", obj(limit)));
+                            }
                             members.push((
                                 "access",
                                 access_json(m.access.as_ref(), &m.provider, m.fix),

@@ -2,6 +2,7 @@
 
 pub mod access_hint;
 pub mod erase;
+pub mod limit_hint;
 pub mod machines;
 pub mod map;
 pub mod model_keys;

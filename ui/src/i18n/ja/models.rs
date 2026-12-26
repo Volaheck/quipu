@@ -433,4 +433,85 @@ pub const TABLE: &[(&str, &str)] = &[
         "{provider} rejected the key, so {which} won’t answer",
         "{provider}がキーを拒否したため、{which}は応答しません",
     ),
+    // Models: a spent limit and a failed call
+    (
+        "Weekly limit used up",
+        "週間上限に到達",
+    ),
+    (
+        "Monthly limit used up",
+        "月間上限に到達",
+    ),
+    (
+        "Daily limit used up",
+        "1日の上限に到達",
+    ),
+    (
+        "5-hour limit used up",
+        "5時間の上限に到達",
+    ),
+    (
+        "Usage limit used up",
+        "利用上限に到達",
+    ),
+    (
+        "Error {code}",
+        "エラー {code}",
+    ),
+    (
+        "Checked, still over the limit",
+        "確認済み、まだ上限に達しています",
+    ),
+    (
+        "Resets in",
+        "リセットまで",
+    ),
+    (
+        "{d} d {h} h",
+        "{d} 日 {h} 時間",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model and goes to the next one",
+        "{provider}は{when}にリクエストの受付を再開します。それまでQuipuはこのモデルを飛ばして次へ進みます",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model",
+        "{provider}は{when}にリクエストの受付を再開します。それまでQuipuはこのモデルを飛ばします",
+    ),
+    (
+        "To use it sooner, let {provider} charge your balance, then press Probe",
+        "すぐに使うには、{provider}に残高からの支払いを許可してから「テスト」を押してください",
+    ),
+    (
+        "{provider} did not say when its limit resets. Quipu tries this model again at {time}",
+        "{provider}は上限がリセットされる時刻を示していません。Quipuは{time}にこのモデルを再試行します",
+    ),
+    (
+        "{provider} answered with an error. Quipu tries this model again at {time}",
+        "{provider}がエラーを返しました。Quipuは{time}にこのモデルを再試行します",
+    ),
+    (
+        "No answer from {provider}. Quipu tries this model again at {time}",
+        "{provider}から応答がありません。Quipuは{time}にこのモデルを再試行します",
+    ),
+    (
+        "The check failed. This is what came back",
+        "確認に失敗しました。返ってきた内容は次のとおりです",
+    ),
+    (
+        "Turn on Use balance",
+        "Use balance を有効にする",
+    ),
+    (
+        "Show the provider’s answer",
+        "プロバイダーの応答を表示",
+    ),
+    (
+        "Hide the provider’s answer",
+        "プロバイダーの応答を隠す",
+    ),
+    (
+        "{provider} has used up its limit. Backup {n} is writing the records until it resets",
+        "{provider}は上限に達しました。リセットされるまで予備{n}が記録を書きます",
+    ),
 ];

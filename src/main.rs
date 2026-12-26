@@ -30,6 +30,7 @@ mod json;
 mod kept_answer;
 mod keywords;
 mod language;
+mod limit;
 mod log;
 mod lookup;
 mod mcp;

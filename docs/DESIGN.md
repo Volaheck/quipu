@@ -679,7 +679,7 @@ Error classes (engram.md §3.4 table, `chain.go:163-181`):
 
 | Class | Trigger | Action |
 |---|---|---|
-| quota | 429, "usage limit" | back off 15 min × 2ⁿ, cap 2 h |
+| quota | 429, "usage limit" | wait until the reset when the answer names it (§9.5), else back off 15 min × 2ⁿ, cap 2 h |
 | retired | 410/404, model not found | disabled until the config changes; **reported** |
 | auth | 401/403 | provider blocked 1 h; **reported** |
 | transient | network, 5xx, timeout | 2 min, next backend |
@@ -713,6 +713,17 @@ The text of a failed call is cleaned before it is stored: the keys that call use
 - **What clears it.** Any answer from that model, a probe that succeeds, or a key saved on the page that the provider accepts. A lock set by the agent's own answer is cleared by the agent's answer too; one set by a refused call is not, since the agent cannot see a refused token.
 - **What the person is told.** `quipu status` names the lock and the fix: the command to run (`claude auth login`, `codex login`, or `claude setup-token` when a token is in use, with where to save it), then `quipu probe`. The page shows the same in the model's row, with the command to copy or the key field to open; the chain note and the overview count a locked model as not answering. When a token is in use, it is listed among the keys, so a new one is pasted where the others are and tested before it is kept.
 - **Rejected:** blocking the provider for longer (it hides the cause just the same); probing every backup on each drain (a paid call per drain for nothing).
+
+### 9.5 A spent usage limit
+
+**Problem (2026-12-26).** A subscription that ran out for the week answered 429 with the time of its reset and the address where a person can go on from their balance. Quipu kept that text as an error, asked again every two hours at most, and the page printed the raw JSON over the row.
+
+**Decision.** `src/limit.rs` reads three things from such an answer: which limit it is (`5-hour`, `daily`, `weekly`, `monthly`), when it resets ("resets in 1d 9h", "try again in 3 hours") and the link.
+
+- **The model waits until the reset**, in a call and after a probe alike. A wait longer than 32 days is not believed, and an answer with no time keeps the doubling back-off. A model asked a little early is refused with the time that is left, so the wait corrects itself.
+- **A person ends the wait sooner** with Probe (or `quipu probe`): an answer clears it. The page says so beside the button that opens the provider's page.
+- **The link comes from outside**, so only an address that starts with `https://opencode.ai/` becomes a button; any other stays text.
+- **The page shows a sentence, never a raw answer.** The state is amber for a limit and red for a failure, and what the provider said opens on request.
 
 ---
 

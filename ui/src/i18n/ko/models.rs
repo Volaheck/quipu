@@ -334,4 +334,85 @@ pub const TABLE: &[(&str, &str)] = &[
         "{provider} rejected the key, so {which} won’t answer",
         "{provider}가 키를 거부하여 {which}은 응답하지 않습니다",
     ),
+    // Models: a spent limit and a failed call
+    (
+        "Weekly limit used up",
+        "주간 한도 소진",
+    ),
+    (
+        "Monthly limit used up",
+        "월간 한도 소진",
+    ),
+    (
+        "Daily limit used up",
+        "일일 한도 소진",
+    ),
+    (
+        "5-hour limit used up",
+        "5시간 한도 소진",
+    ),
+    (
+        "Usage limit used up",
+        "사용 한도 소진",
+    ),
+    (
+        "Error {code}",
+        "오류 {code}",
+    ),
+    (
+        "Checked, still over the limit",
+        "확인함, 아직 한도 초과",
+    ),
+    (
+        "Resets in",
+        "초기화까지",
+    ),
+    (
+        "{d} d {h} h",
+        "{d}일 {h}시간",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model and goes to the next one",
+        "{provider}: {when}에 요청을 다시 받습니다. 그때까지 Quipu는 이 모델을 건너뛰고 다음 모델로 넘어갑니다",
+    ),
+    (
+        "{provider} takes requests again on {when}. Until then Quipu skips this model",
+        "{provider}: {when}에 요청을 다시 받습니다. 그때까지 Quipu는 이 모델을 건너뜁니다",
+    ),
+    (
+        "To use it sooner, let {provider} charge your balance, then press Probe",
+        "더 빨리 쓰려면 {provider}에서 잔액 결제를 허용한 뒤 “테스트”를 누르세요",
+    ),
+    (
+        "{provider} did not say when its limit resets. Quipu tries this model again at {time}",
+        "{provider}: 한도 초기화 시각을 알려 주지 않았습니다. Quipu가 {time}에 이 모델을 다시 시도합니다",
+    ),
+    (
+        "{provider} answered with an error. Quipu tries this model again at {time}",
+        "{provider}: 오류로 응답했습니다. Quipu가 {time}에 이 모델을 다시 시도합니다",
+    ),
+    (
+        "No answer from {provider}. Quipu tries this model again at {time}",
+        "{provider}: 응답이 없습니다. Quipu가 {time}에 이 모델을 다시 시도합니다",
+    ),
+    (
+        "The check failed. This is what came back",
+        "확인에 실패했습니다. 받은 응답은 다음과 같습니다",
+    ),
+    (
+        "Turn on Use balance",
+        "Use balance 켜기",
+    ),
+    (
+        "Show the provider’s answer",
+        "제공자의 응답 보기",
+    ),
+    (
+        "Hide the provider’s answer",
+        "제공자의 응답 숨기기",
+    ),
+    (
+        "{provider} has used up its limit. Backup {n} is writing the records until it resets",
+        "{provider}: 한도를 모두 썼습니다. 초기화될 때까지 예비 {n}이 기록을 씁니다",
+    ),
 ];

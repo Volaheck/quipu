@@ -590,6 +590,31 @@ fn state_file(space_dir: &Path, name: &str) -> PathBuf {
     space_dir.join(STATE_DIR).join(name)
 }
 
+/// Names what this machine has taken from the others until now: another text
+/// means that something was taken since, by whatever version of Quipu.
+pub fn taken_so_far(space_dir: &Path) -> io::Result<String> {
+    let entries = match fs::read_dir(space_dir.join(STATE_DIR)) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(e) => return Err(e),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if name.starts_with(PULLED_PREFIX) && !name.ends_with(".tmp") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    let mut sum = 0;
+    for path in &files {
+        sum = crate::record::fnv64(sum, path.as_os_str().as_encoded_bytes());
+        sum = crate::record::fnv64(sum, &fs::read(path)?);
+    }
+    Ok(format!("{} {sum:016x}", files.len()))
+}
+
 fn read_lines(path: &Path) -> io::Result<Vec<String>> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(text.lines().map(str::to_string).collect()),

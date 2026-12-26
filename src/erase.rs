@@ -17,7 +17,7 @@ use crate::index::{self, Index};
 use crate::json::{self, Value};
 use crate::old_sessions;
 use crate::record::{EXCHANGE, SUMMARY, Version, fnv64, id_hex, parse_id};
-use crate::{log, newfile, space, sync, time};
+use crate::{log, newfile, permission, space, sync, time};
 
 /// The command at a terminal.
 mod ask;
@@ -29,7 +29,10 @@ const JOB_MAGIC: &str = "quipu-erase 1";
 /// There while own packs in the store may hold what was erased: the numbers
 /// of those already looked at.
 pub const STORE_FILE: &str = "state/erase/store";
-/// Suggested permissions, one file for each, named by the record's id.
+/// What had been taken from the other machines when the log was last looked
+/// through for marks that nobody acted on.
+const LOOKED_FILE: &str = "state/erase/looked";
+/// Suggested permissions, one file for each.
 const PERMISSIONS_DIR: &str = "state/permissions";
 /// Where Quipu keeps or leaves other files, each of which may repeat a
 /// session's or a person's text and can go whole.
@@ -435,11 +438,19 @@ fn plan_io(space_dir: &Path, request: &Request) -> io::Result<Result<Plan, Strin
     }
     (plan.events, plan.files) = files_with(space_dir, &wanted, &cited(&mine))?;
 
-    let going: HashSet<u128> = plan.records.iter().map(|f| f.record.id).collect();
+    // The lists beside it too: the person agreed to what stays as well.
+    let lists = [&plan.records, &plan.beside, &plan.session];
+    let listed: HashMap<u128, usize> = lists
+        .iter()
+        .enumerate()
+        .flat_map(|(n, list)| list.iter().map(move |f| (f.record.id, n)))
+        .collect();
     let mut names: Vec<String> = versions
         .iter()
-        .filter(|(id, _)| going.contains(id))
-        .map(|(id, (hlc, machine))| format!("{} {hlc} {machine}", id_hex(*id)))
+        .filter_map(|(id, (hlc, machine))| {
+            let list = listed.get(id)?;
+            Some(format!("{list} {} {hlc} {machine}", id_hex(*id)))
+        })
         .collect();
     names.sort();
     names.extend(plan.events.iter().chain(&plan.files).cloned());
@@ -495,8 +506,9 @@ pub fn run(space_dir: &Path, request: &Request, seen: &str) -> Result<Plan, Stri
     Ok(plan)
 }
 
-/// Writes the job for marks another machine made, before they enter the
-/// log. The caller holds the sync lock; [`caught_up`] does the rest.
+/// Writes the job for marks another machine made: in a sync cycle before they
+/// enter the log. The caller holds the sync lock, or the drain lock for marks
+/// that are there already; [`caught_up`] does the rest.
 pub fn received(space_dir: &Path, marks: &[Version]) -> io::Result<()> {
     let known = log::erased(space_dir)?;
     let ids: HashSet<u128> = marks
@@ -528,13 +540,51 @@ pub fn received(space_dir: &Path, marks: &[Version]) -> io::Result<()> {
     job.write(space_dir).map(|_| ())
 }
 
+/// Writes the job for marks that are in the log and were never acted on: a
+/// version of Quipu that knows no marks took them for plain records. Only
+/// when something was taken from another machine since the last look.
+fn look_for_marks(space_dir: &Path) -> io::Result<()> {
+    let file = space_dir.join(LOOKED_FILE);
+    let taken = sync::taken_so_far(space_dir)?;
+    if fs::read_to_string(&file).is_ok_and(|looked| looked == taken) {
+        return Ok(());
+    }
+    let mut begun: HashSet<u128> = HashSet::new();
+    for path in jobs(space_dir)? {
+        begun.extend(Job::read(&path)?.ids);
+    }
+    let (mut marks, mut all_read) = (Vec::new(), true);
+    log::visit(space_dir, &|_| false, &mut |_, read| {
+        match read {
+            Ok(bytes) if log::may_hold_marks(&bytes) => marks.extend(
+                log::decode(&bytes)
+                    .0
+                    .into_iter()
+                    .filter(|v| v.is_mark() && !begun.contains(&v.id)),
+            ),
+            Ok(_) => {}
+            // Held open by another program: looked at again next time.
+            Err(_) => all_read = false,
+        }
+        Ok(())
+    })?;
+    received(space_dir, &marks)?;
+    if all_read {
+        fs::create_dir_all(space_dir.join(JOBS_DIR))?;
+        newfile::replace_private(&file, &taken)?;
+    }
+    Ok(())
+}
+
 /// Finishes the jobs a process left, for a caller that holds one of the
 /// drain lock and the sync lock; `other` takes the other one. False when
-/// that one is held: the caller must not go on.
+/// that one is held: the caller must not go on. Marks that an older version
+/// took and did not act on become a job first.
 pub fn caught_up(
     space_dir: &Path,
     other: impl FnOnce(&Path) -> io::Result<Option<Lock>>,
 ) -> io::Result<bool> {
+    look_for_marks(space_dir)?;
     if jobs(space_dir)?.is_empty() {
         return Ok(true);
     }
@@ -719,12 +769,8 @@ fn finish(space_dir: &Path, path: &Path) -> io::Result<()> {
     old_sessions::drop_barred(space_dir)?;
     step()?;
     erase_waiting(space_dir, &job.ids)?;
-    for id in &job.ids {
-        remove(
-            &space_dir
-                .join(PERMISSIONS_DIR)
-                .join(format!("{}.json", id_hex(*id))),
-        )?;
+    for file in permission::files_of(space_dir, &job.ids)? {
+        remove(&file)?;
     }
     for file in &job.files {
         step()?;

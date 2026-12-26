@@ -332,6 +332,73 @@ fn nothing_goes_when_the_list_changed_or_somebody_works() {
 }
 
 #[test]
+fn a_suggested_permission_goes_with_its_record_whatever_its_file_is_called() {
+    let space = filled("erase-suggested");
+    let me = machine_of(&space);
+    let suggest = |id: u128, title: &str| {
+        let record = version(id, 220, me, "preference", title, "Said at the desk.");
+        let index = Index::open(&space).unwrap();
+        assert!(crate::permission::hold(&space, &index, &record, true, false, 1).unwrap());
+    };
+    suggest(TARGET, "Told in other words");
+    suggest(0x91, "Another one");
+    erase(&space).unwrap();
+    assert_eq!(crate::permission::kept_ids(&space).unwrap(), [0x91]);
+    assert_erased(&space);
+}
+
+#[test]
+fn a_record_that_appears_beside_the_list_stops_the_erasure() {
+    let space = filled("erase-beside");
+    let me = machine_of(&space);
+    for (id, kind, title) in [(0x67, "decision", TITLE), (0x68, SUMMARY, "Session")] {
+        let seen = plan(&space, &request()).unwrap();
+        log::append(&space, me, &[version(id, 6000, me, kind, title, "New.")]).unwrap();
+        let now = plan(&space, &request()).unwrap();
+        assert_eq!(now.records.len(), seen.records.len(), "it stays");
+        let refused = run(&space, &request(), &seen.seen).unwrap_err();
+        assert!(refused.contains("changed"), "{refused}");
+    }
+    assert!(!holds(&space, SECRET).is_empty());
+}
+
+#[test]
+fn the_whole_list_is_printed_and_no_title_can_move_the_cursor() {
+    let found: Vec<Found> = (0..90)
+        .map(|n| Found {
+            record: version(n, 1, 1, "config", "One\n\u{1b}[2Jtwo <b>", ""),
+            versions: 2,
+        })
+        .collect();
+    let lines = ask::lines(&found);
+    assert_eq!(lines.len(), 90);
+    for line in lines {
+        assert!(line.contains("two &lt;b>"), "{line}");
+        assert!(!line.contains(char::is_control), "{line}");
+    }
+}
+
+#[test]
+fn the_last_good_copy_of_a_damaged_part_stays_in_the_index() {
+    let space = filled("erase-last-copy");
+    let path = log::segments(&space)
+        .unwrap()
+        .into_iter()
+        .find(|path| {
+            let (versions, _) = log::read_segment(path).unwrap();
+            versions.iter().any(|v| v.title.ends_with("number 9"))
+        })
+        .unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 1;
+    fs::write(&path, bytes).unwrap();
+    assert!(Index::open(&space).unwrap().damaged == 0, "a run covers it");
+    erase(&space).unwrap();
+    assert_erased(&space);
+}
+
+#[test]
 fn a_damaged_segment_keeps_what_cannot_be_read() {
     let space = filled("erase-damaged");
     let me = machine_of(&space);

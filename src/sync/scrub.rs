@@ -152,6 +152,53 @@ mod tests {
         assert_eq!(stored(&a), rest);
     }
 
+    /// What a version of Quipu that knows no marks does with the packs of
+    /// `from`: every version enters the log, and the packs count as taken.
+    fn pulled_by_an_older_version(dir: &Path, from: &Path) {
+        let author = machine(from);
+        let keys = Keys::load(dir).unwrap().unwrap();
+        let config = space::read_config(dir).unwrap();
+        let store = remote(dir, &config.sync).unwrap().unwrap();
+        let names = store.list(&format!("{}/", hex(&keys.space_id))).unwrap();
+        let listed = listed_packs(&names, &keys, author);
+        for &seq in &listed {
+            let bytes = store.get(&pack_name(&keys.space_id, author, seq)).unwrap();
+            let versions = unpack(&keys, author, seq, &bytes).unwrap();
+            log::append(dir, author, &versions).unwrap();
+        }
+        let taken = state_file(dir, &format!("{PULLED_PREFIX}{author:016x}"));
+        write_taken(&taken, &listed).unwrap();
+    }
+
+    #[test]
+    fn a_mark_that_an_older_version_took_is_acted_on_after_the_update() {
+        for by_drain in [false, true] {
+            let (a, b, _store) = pair();
+            write(&a, 1, 100, APP, TITLE);
+            write(&a, 2, 101, APP, "Kept by the first");
+            sync(&a);
+            sync(&b);
+            write(&b, 1, 200, APP, TITLE);
+            sync(&b);
+            erase_one(&a, 1);
+            sync(&a);
+            pulled_by_an_older_version(&b, &a);
+            // Newer than the mark, and not sent yet.
+            write(&b, 1, time::now_ms() + 3_600_000, APP, TITLE);
+
+            if by_drain {
+                let _drain = drain::exclusive(&b).unwrap().unwrap();
+                assert!(erase::caught_up(&b, exclusive).unwrap());
+                assert!(log::erased(&b).unwrap().contains(&1));
+            }
+            sync(&b);
+            assert!(log::history(&b, 1).unwrap().iter().all(|v| v.is_mark()));
+            assert!(log::erased(&b).unwrap().contains(&1));
+            assert_eq!(title_of(&b, 2), "Kept by the first");
+            assert_eq!(stored(&b), ["", "Kept by the first"]);
+        }
+    }
+
     #[test]
     fn a_mark_that_comes_during_a_drain_waits_and_nothing_is_sent_meanwhile() {
         let (a, b, _store) = pair();

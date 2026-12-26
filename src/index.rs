@@ -77,14 +77,43 @@ pub struct Index {
 }
 
 /// Removes the runs that name one of `ids` and those that do not open: they
-/// may hold the text of an erased record. Readers take the log instead.
+/// may hold the text of an erased record. Readers take the log instead. While
+/// a part of the log cannot be read whole, such a run may hold the last good
+/// copy of other records: a run without `ids` takes its place.
 pub fn drop_runs(_alone: &log::Alone, space_dir: &Path, ids: &HashSet<u128>) -> io::Result<()> {
-    for path in list_runs(&space_dir.join(RUNS_DIR))? {
-        if Run::open(&path).is_err() || log::names_any(&fs::read(&path)?, ids) {
-            fs::remove_file(&path)?;
+    let dir = space_dir.join(RUNS_DIR);
+    let mut naming = Vec::new();
+    for path in list_runs(&dir)? {
+        match Run::open(&path) {
+            Ok(run) if log::names_any(&fs::read(&path)?, ids) => naming.push(run),
+            Ok(_) => {}
+            Err(_) => fs::remove_file(&path)?,
         }
     }
+    if naming.is_empty() {
+        return Ok(());
+    }
+    let log_is_whole = damaged_parts(space_dir)? == 0;
+    for run in naming {
+        // One that cannot be read is no good copy of anything.
+        if !log_is_whole && let Ok(mut versions) = run.versions() {
+            let all = versions.len();
+            versions.retain(|v| !ids.contains(&v.id) || v.is_mark());
+            if versions.len() == all {
+                // It names them only as records others replaced.
+                continue;
+            }
+            run::write(&dir, versions, &run.covered)?;
+        }
+        fs::remove_file(&run.path)?;
+    }
     Ok(())
+}
+
+/// How many parts of the log cannot be read whole, whatever the runs hold.
+fn damaged_parts(space_dir: &Path) -> io::Result<usize> {
+    let runs = list_runs(&space_dir.join(RUNS_DIR))?;
+    Ok(Index::open_without(space_dir, runs)?.damaged)
 }
 
 /// The name a run uses for an original log segment: a hash of
@@ -627,7 +656,7 @@ impl Index {
 /// good copy of it.
 pub fn clear(space_dir: &Path) -> io::Result<usize> {
     let runs = list_runs(&space_dir.join(RUNS_DIR))?;
-    let damaged = Index::open_without(space_dir, runs.clone())?.damaged;
+    let damaged = damaged_parts(space_dir)?;
     if damaged > 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,

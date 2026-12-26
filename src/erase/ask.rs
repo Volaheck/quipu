@@ -3,28 +3,29 @@
 use std::io::IsTerminal;
 
 use super::*;
+use crate::clean::one_line;
 use crate::cli::{fail, open_space, parse};
 use crate::record::short_id;
 
-/// Records of one list that are printed; the rest are counted.
-const SHOWN: usize = 40;
+/// The records of a list, all of them: what is not shown cannot be agreed to.
+pub(super) fn lines(found: &[Found]) -> Vec<String> {
+    let one = |f: &Found| {
+        // A title may hold what a terminal would obey.
+        let mut title = one_line(&f.record.title);
+        title.retain(|c| !c.is_control());
+        format!(
+            "  #{} [{}] {title} ({} version(s))",
+            short_id(f.record.id),
+            one_line(&f.record.kind),
+            f.versions
+        )
+    };
+    found.iter().map(one).collect()
+}
 
 fn list(head: &str, found: &[Found]) {
-    if found.is_empty() {
-        return;
-    }
-    println!("\n{head}");
-    for f in found.iter().take(SHOWN) {
-        println!(
-            "  #{} [{}] {} ({} version(s))",
-            short_id(f.record.id),
-            f.record.kind,
-            f.record.title,
-            f.versions
-        );
-    }
-    if found.len() > SHOWN {
-        println!("  and {} more", found.len() - SHOWN);
+    if !found.is_empty() {
+        println!("\n{head}\n{}", lines(found).join("\n"));
     }
 }
 

@@ -12,6 +12,7 @@
 //! [`answer`] is called by the page and by a command that asks at a terminal,
 //! and by nothing else.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -132,6 +133,15 @@ fn kept(space_dir: &Path) -> io::Result<(Vec<Permission>, usize)> {
 /// The ids of the records in the suggestions kept here.
 pub fn kept_ids(space_dir: &Path) -> io::Result<Vec<u128>> {
     Ok(kept(space_dir)?.0.iter().map(|p| p.record.id).collect())
+}
+
+/// The files of the suggestions of these records. A file has a name of its
+/// own, or in earlier versions the record's id.
+pub fn files_of(space_dir: &Path, records: &HashSet<u128>) -> io::Result<Vec<PathBuf>> {
+    let (kept, _) = kept(space_dir)?;
+    let of_them = |p: &&Permission| records.contains(&p.record.id);
+    let ids = kept.iter().filter(of_them).map(|p| &p.id).chain(records);
+    Ok(ids.map(|id| file(space_dir, *id)).collect())
 }
 
 /// How many suggestions from notes of this session are kept here.

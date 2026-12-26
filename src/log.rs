@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use crate::json;
 use crate::newfile;
-use crate::record::{Version, fnv64, parse_id};
+use crate::record::{ERASED, Version, fnv64, parse_id};
 
 const LOG_DIR: &str = "log";
 const MAGIC: &str = "quipu-log 1\n";
@@ -512,6 +512,11 @@ pub fn names_any(bytes: &[u8], ids: &HashSet<u128>) -> bool {
                 .and_then(parse_id)
                 .is_some_and(|id| ids.contains(&id))
     })
+}
+
+/// Whether a segment is worth decoding for the marks of erased records.
+pub fn may_hold_marks(bytes: &[u8]) -> bool {
+    String::from_utf8_lossy(bytes).contains(&format!("\"{ERASED}\""))
 }
 
 /// The log with nobody else writing to it or to the index: the only way to

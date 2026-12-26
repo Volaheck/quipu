@@ -202,10 +202,15 @@ impl Index {
 
     /// Answers `question`. A run that cannot be read for it is removed, its
     /// segments are read from the log, and the question is asked again.
-    pub fn ask<T>(
+    pub fn ask<T>(&mut self, question: impl FnMut(&mut Index) -> io::Result<T>) -> io::Result<T> {
+        self.ask_or(question)
+    }
+
+    /// [`Index::ask`] for a caller with an error of its own.
+    pub fn ask_or<T, E: From<io::Error>>(
         &mut self,
-        mut question: impl FnMut(&mut Index) -> io::Result<T>,
-    ) -> io::Result<T> {
+        mut question: impl FnMut(&mut Index) -> Result<T, E>,
+    ) -> Result<T, E> {
         loop {
             match question(self) {
                 Err(_) if self.repair()? => {}
